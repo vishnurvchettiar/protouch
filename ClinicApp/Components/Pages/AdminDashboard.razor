@@ -516,13 +516,17 @@
                 <h1 class="pt-ov-title">WhatsApp</h1>
                 <span class="pt-ov-sub">Bulk campaigns and message history</span>
             </div>
-            <span class="pt-ov-status pt-ov-status--@(settingsMode == "Twilio" ? "ok" : "wait")">@(settingsMode == "Twilio" ? "Live: Twilio" : "Test mode")</span>
+            <span class="pt-ov-status pt-ov-status--@(settingsBulkProvider == "Meta" || settingsMode == "Twilio" ? "ok" : "wait")">@(settingsBulkProvider == "Meta" ? "Bulk: Meta Cloud API" : settingsMode == "Twilio" ? "Live: Twilio" : "Test mode")</span>
         </div>
-        @if (settingsMode != "Twilio")
+        @if (settingsBulkProvider == "Meta")
         {
-            <div class="pt-banner pt-banner--warn" role="status"><span><strong>Test mode is on.</strong> Campaigns are simulated and nothing is sent. Switch WhatsApp mode to Twilio in Settings to send for real.</span></div>
+            <div class="pt-banner pt-banner--info" role="status"><span><strong>Meta Cloud API bulk mode.</strong> Each send uses the approved template below. Campaigns are capped at 100 accepted messages per India Standard Time day. Meta requires customer opt-in; only send to people who agreed to receive these messages.</span></div>
         }
-        else
+        else if (settingsMode != "Twilio")
+        {
+            <div class="pt-banner pt-banner--warn" role="status"><span><strong>Test mode is on.</strong> Campaigns are simulated and nothing is sent. Switch the bulk provider to Meta Cloud API or set up Twilio to send for real.</span></div>
+        }
+        else if (settingsBulkProvider != "Meta")
         {
             <div class="pt-banner pt-banner--info" role="status"><span><strong>Templates:</strong> Twilio only delivers free-text messages inside the 24-hour reply window. Use templates approved in the <a href="https://console.twilio.com" target="_blank" rel="noopener">Twilio Console</a> for everyone else.</span></div>
         }
@@ -552,8 +556,14 @@
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="UseAppointmentTemplate">Appointment</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="InsertNameToken">Insert name</button>
                     </div>
-                    <div class="pt-field"><label for="campaign-text">Message. Use <code>{{Name}}</code> to personalise.</label><textarea id="campaign-text" class="pt-input" rows="5" @bind="campaignText" @bind:event="oninput"></textarea></div>
-                    <div class="pt-hint"><span>@((campaignText ?? "").Length) of 4,096 characters</span><span>The opt-out line is added automatically</span></div>
+                    <div class="pt-field"><label for="campaign-text">@(settingsBulkProvider == "Meta" ? "Approved template preview. Use {{Name}} for the client name." : "Message. Use {{Name}} to personalise.")</label><textarea id="campaign-text" class="pt-input" rows="5" @bind="campaignText" @bind:event="oninput"></textarea></div>
+                    <div class="pt-hint"><span>@((campaignText ?? "").Length) of 4,096 characters</span><span>@(settingsBulkProvider == "Meta" ? "Match the approved Meta template copy, including its opt-out text." : "The opt-out line is added automatically")</span></div>
+                    @if (settingsBulkProvider == "Meta")
+                    {
+                        <div class="pt-field"><label for="meta-template-name">Approved Meta template name</label><input id="meta-template-name" class="pt-input" @bind="campaignMetaTemplateName" placeholder="protouch_daily_update" /></div>
+                        <div class="pt-field"><label for="meta-template-language">Template language code</label><input id="meta-template-language" class="pt-input" @bind="campaignMetaTemplateLanguage" placeholder="en_US" /></div>
+                        <small class="pt-muted">Only <code>{{Name}}</code> is passed as a dynamic value. Static wording and opt-out text must match the approved Meta template exactly.</small>
+                    }
                 </div>
                 <div class="pt-card pt-form">
                     <div class="pt-step"><em>3</em>Review and send</div>
@@ -561,9 +571,13 @@
                         <span>@(csvRecipients.Any() ? $"Sending to {recipientStats.Ready} people" : "Add recipients to continue")</span>
                         <div class="pt-row-actions">
                             <button type="button" class="pt-btn" @onclick="PreviewCsvCampaign" disabled="@(!csvRecipients.Any() || sendingCampaign)">Preview all</button>
-                            <button type="button" class="pt-btn pt-btn--pri" @onclick="SendCsvCampaign" disabled="@(!csvRecipients.Any() || sendingCampaign)">@(sendingCampaign ? "Sending..." : (settingsMode == "Twilio" ? "Send campaign" : "Run test campaign"))</button>
+                            <button type="button" class="pt-btn pt-btn--pri" @onclick="SendCsvCampaign" disabled="@(!csvRecipients.Any() || sendingCampaign || (settingsBulkProvider == "Meta" && !campaignOptInConfirmed))">@(sendingCampaign ? "Sending..." : (settingsBulkProvider == "Meta" || settingsMode == "Twilio" ? "Send campaign" : "Run test campaign"))</button>
                         </div>
                     </div>
+                    @if (settingsBulkProvider == "Meta")
+                    {
+                        <label class="pt-field"><input type="checkbox" @bind="campaignOptInConfirmed" /> I confirm every recipient opted in to WhatsApp messages from ProTouch.</label>
+                    }
                     @if (sendingCampaign)
                     {
                         <div class="pt-progress"><div class="pt-progress-bar" style="width: @(campaignTotal > 0 ? (int)((double)campaignSent / campaignTotal * 100) : 0)%"></div></div>
@@ -705,7 +719,7 @@
                 <span class="pt-ov-sub">WhatsApp connection and sending rules</span>
             </div>
             <div class="pt-ov-actions">
-                <button type="button" class="pt-ov-act" @onclick="TestTwilioConnectionAsync">Send test message</button>
+                <button type="button" class="pt-ov-act" @onclick="TestWhatsAppConnectionAsync">@(settingsBulkProvider == "Meta" ? "Check Meta connection" : "Send test message")</button>
                 <button type="button" class="pt-ov-act pt-ov-act--primary" @onclick="SaveSettingsAsync">Save settings</button>
             </div>
         </div>
@@ -731,6 +745,19 @@
             </div>
             <div class="pt-card pt-form">
                 <div class="pt-card-head"><h3>Bulk sending</h3></div>
+                <div class="pt-field">
+                    <span class="pt-label">Bulk provider</span>
+                    <div class="pt-seg" role="group" aria-label="Bulk WhatsApp provider">
+                        <button type="button" class="@(settingsBulkProvider == "Existing" ? "on" : "")" @onclick='() => settingsBulkProvider = "Existing"'>Use current connection</button>
+                        <button type="button" class="@(settingsBulkProvider == "Meta" ? "on" : "")" @onclick='() => settingsBulkProvider = "Meta"'>Meta Cloud API</button>
+                    </div>
+                    <small class="pt-muted">Bulk sending is separate from login OTP delivery. The Meta access token is read only from Render environment variables; this form never stores it.</small>
+                </div>
+                @if (settingsBulkProvider == "Meta")
+                {
+                    <div class="pt-banner pt-banner--info" role="status"><span>Set <code>WhatsApp__Meta__AccessToken</code> and <code>WhatsApp__Meta__PhoneNumberId</code> in Render. API version defaults to <code>v27.0</code>. Use an approved Meta template name and language in each campaign.</span></div>
+                    <div class="pt-ov-status pt-ov-status--@(ClinicService.HasMetaWhatsAppConfig() ? "ok" : "wait")">@(ClinicService.HasMetaWhatsAppConfig() ? "Meta credentials detected" : "Meta credentials missing in Render")</div>
+                }
                 <div class="pt-grid2">
                     <div class="pt-field"><label for="s-delay">Pause between messages (ms)</label><input id="s-delay" class="pt-input" type="number" min="100" max="60000" step="100" @bind="settingsBulkDelay" /><small class="pt-muted">Between 100 and 60,000. A longer pause is safer for large lists.</small></div>
                     <div class="pt-field"><label for="s-footer">Opt-out line</label><input id="s-footer" class="pt-input" @bind="settingsOptOut" placeholder="Reply STOP to unsubscribe." /><small class="pt-muted">Added to the end of every bulk message.</small></div>
@@ -747,6 +774,16 @@
                     <li>Enter the clinic's WhatsApp number, for example <code>+919028027888</code>, in the alerts field.</li>
                     <li>Set the mode to <strong>Twilio (live)</strong> and save.</li>
                     <li>Use <strong>Send test message</strong> to check delivery.</li>
+                </ol>
+            </details>
+            <details class="pt-card pt-guide">
+                <summary>Meta Cloud API setup guide</summary>
+                <ol>
+                    <li>Create a Meta developer app with the WhatsApp use case and connect the clinic WhatsApp Business account and business phone number in <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Meta for Developers</a>.</li>
+                    <li>Create and get approval for a WhatsApp template. The preview in each campaign must match the approved template, and <code>{{Name}}</code> must correspond to a template body parameter.</li>
+                    <li>Create a system user token with <code>business_management</code>, <code>whatsapp_business_management</code>, and <code>whatsapp_business_messaging</code>, and assign the WhatsApp assets to the app. Keep the token private.</li>
+                    <li>In Render, add <code>WhatsApp__Meta__AccessToken</code>, <code>WhatsApp__Meta__PhoneNumberId</code>, and optionally <code>WhatsApp__Meta__ApiVersion=v27.0</code> as environment variables.</li>
+                    <li>Save settings with <strong>Meta Cloud API</strong> selected for the bulk provider, then use <strong>Check Meta connection</strong>. Login OTP settings remain separate.</li>
                 </ol>
             </details>
         </div>
@@ -1019,6 +1056,9 @@
     private List<CsvRecipient> csvRecipients = new();
     private List<CsvPreviewRow> campaignPreviews = new();
     private bool sendingCampaign;
+    private bool campaignOptInConfirmed;
+    private string campaignMetaTemplateName = "";
+    private string campaignMetaTemplateLanguage = "en_US";
     private string? campaignErrorMsg;
     private int campaignSent, campaignFailed, campaignTotal;
 
@@ -1067,6 +1107,7 @@
 
     // Settings tab (Task 5.2)
     private string settingsMode = "Mock";
+    private string settingsBulkProvider = "Existing";
     private string settingsSid = "", settingsToken = "", settingsFrom = "", settingsClinicNum = "";
     private string settingsSaveMsg = "", settingsTestMsg = "";
     private bool settingsSaveSuccess, settingsTestSuccess;
@@ -1436,13 +1477,16 @@
     // Task 5.3 / 5.4: Load settings from DB
     private async Task LoadSettingsAsync()
     {
-        settingsMode = await ClinicService.GetSettingAsync("WhatsApp:Mode") ?? "Mock";
+        settingsMode = await ClinicService.GetSettingAsync("WhatsApp:Mode") ?? ClinicService.GetWhatsAppMode();
+        settingsBulkProvider = await ClinicService.GetSettingAsync("WhatsApp:BulkProvider") ?? "Existing";
         settingsSid = await ClinicService.GetSettingAsync("WhatsApp:Twilio:AccountSid") ?? "";
         settingsToken = await ClinicService.GetSettingAsync("WhatsApp:Twilio:AuthToken") ?? "";
         settingsFrom = await ClinicService.GetSettingAsync("WhatsApp:Twilio:From") ?? "";
         settingsClinicNum = await ClinicService.GetSettingAsync("WhatsApp:ClinicNumber") ?? "";
         settingsBulkDelay = int.TryParse(await ClinicService.GetSettingAsync("WhatsApp:BulkDelayMs"), out var delay) ? delay : 1000;
         settingsOptOut = await ClinicService.GetSettingAsync("WhatsApp:OptOutFooter") ?? "";
+        campaignMetaTemplateName = await ClinicService.GetSettingAsync("WhatsApp:Meta:BulkTemplateName") ?? "";
+        campaignMetaTemplateLanguage = await ClinicService.GetSettingAsync("WhatsApp:Meta:BulkTemplateLanguage") ?? "en_US";
     }
 
     // Task 5.5: Save settings to DB
@@ -1452,6 +1496,7 @@
         try
         {
             await ClinicService.SetSettingAsync("WhatsApp:Mode", settingsMode);
+            await ClinicService.SetSettingAsync("WhatsApp:BulkProvider", settingsBulkProvider);
             await ClinicService.SetSettingAsync("WhatsApp:Twilio:AccountSid", settingsSid);
             await ClinicService.SetSettingAsync("WhatsApp:Twilio:AuthToken", settingsToken);
             await ClinicService.SetSettingAsync("WhatsApp:Twilio:From", settingsFrom);
@@ -1465,6 +1510,8 @@
             }
             await ClinicService.SetSettingAsync("WhatsApp:BulkDelayMs", settingsBulkDelay.ToString());
             await ClinicService.SetSettingAsync("WhatsApp:OptOutFooter", settingsOptOut ?? "");
+            await ClinicService.SetSettingAsync("WhatsApp:Meta:BulkTemplateName", campaignMetaTemplateName ?? "");
+            await ClinicService.SetSettingAsync("WhatsApp:Meta:BulkTemplateLanguage", campaignMetaTemplateLanguage ?? "en_US");
             settingsSaveMsg = "Settings saved successfully.";
             settingsSaveSuccess = true;
         }
@@ -1496,6 +1543,28 @@
         catch (Exception ex)
         {
             settingsTestMsg = "Test failed: " + ex.Message;
+            settingsTestSuccess = false;
+        }
+        StateHasChanged();
+    }
+
+    private async Task TestWhatsAppConnectionAsync()
+    {
+        if (settingsBulkProvider != "Meta")
+        {
+            await TestTwilioConnectionAsync();
+            return;
+        }
+
+        settingsTestMsg = "";
+        try
+        {
+            settingsTestMsg = await ClinicService.CheckMetaWhatsAppConnectionAsync();
+            settingsTestSuccess = true;
+        }
+        catch (Exception ex)
+        {
+            settingsTestMsg = "Meta connection check failed: " + ex.Message;
             settingsTestSuccess = false;
         }
         StateHasChanged();
@@ -1566,10 +1635,17 @@
         try
         {
             var progress = new Progress<(int sent, int failed, int total)>(r => { campaignSent = r.sent; campaignFailed = r.failed; campaignTotal = r.total; InvokeAsync(StateHasChanged); });
-            var result = await ClinicService.SendCsvWhatsAppCampaignAsync("CSV broadcast", campaignText, csvRecipients, progress);
+            var result = await ClinicService.SendCsvWhatsAppCampaignAsync(
+                "CSV broadcast", campaignText, csvRecipients, progress,
+                useMetaCloudApi: settingsBulkProvider == "Meta",
+                metaTemplateName: campaignMetaTemplateName,
+                metaTemplateLanguage: campaignMetaTemplateLanguage,
+                recipientsConsented: campaignOptInConfirmed);
 
-            if (result.Mode != "Twilio")
-                campaignSuccessMsg = $"Test run only: {result.Simulated} messages were simulated and nothing was sent. Switch WhatsApp mode to Twilio in Settings to send for real.";
+            if (result.Mode == "Meta")
+                campaignSuccessMsg = $"Meta accepted {result.Sent} template messages." + (result.Skipped > 0 ? $" {result.Skipped} duplicates skipped." : "");
+            else if (result.Mode != "Twilio")
+                campaignSuccessMsg = $"Test run only: {result.Simulated} messages were simulated and nothing was sent. Switch the bulk provider to Meta Cloud API or set up Twilio to send for real.";
             else if (result.Failed == 0)
                 campaignSuccessMsg = $"Sent to {result.Sent} recipients." + (result.Skipped > 0 ? $" {result.Skipped} duplicates skipped." : "");
             else
@@ -1585,7 +1661,9 @@
         catch (Exception ex)
         {
             _logger.LogError(ex, "Bulk WhatsApp campaign failed");
-            campaignErrorMsg = "The campaign stopped unexpectedly. Check Recent activity to see who was messaged before retrying.";
+            campaignErrorMsg = ex is InvalidOperationException or ArgumentException
+                ? ex.Message
+                : "The campaign stopped unexpectedly. Check Recent activity to see who was messaged before retrying.";
         }
         finally { sendingCampaign = false; }
     }

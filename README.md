@@ -64,6 +64,18 @@ Admin-created accounts require a valid WhatsApp number and receive a cryptograph
 
 For Render, configure `WhatsApp__Mode=Twilio`, `WhatsApp__Twilio__AccountSid`, `WhatsApp__Twilio__AuthToken`, and `WhatsApp__Twilio__From` as environment variables, or enter the Twilio settings in the admin WhatsApp settings panel. Keep the auth token secret. Twilio/WhatsApp may require an approved template when the recipient has not recently messaged the clinic.
 
+### Meta Cloud API for bulk WhatsApp campaigns
+
+Bulk campaigns can use Meta Cloud API separately from the provider used for login OTP delivery. In the admin **Settings** page, choose **Meta Cloud API** under **Bulk provider**. Configure these secrets in the Render service environment (do not save the access token in MongoDB or source control):
+
+- `WhatsApp__Meta__AccessToken` — a durable Meta system-user access token with `business_management`, `whatsapp_business_management`, and `whatsapp_business_messaging` permissions and access to the clinic's WhatsApp account.
+- `WhatsApp__Meta__PhoneNumberId` — the business phone-number ID from Meta's WhatsApp API Setup panel (not the displayed phone number).
+- `WhatsApp__Meta__ApiVersion` — optional; defaults to `v27.0`.
+
+For each campaign, enter the exact approved template name and language code. The preview must match the approved template body; `{{Name}}` is sent as a body parameter. Meta template messages are required for proactive bulk messages outside the 24-hour customer-service window. Confirm every recipient opted in before sending. ProTouch caps Meta bulk campaigns at 100 accepted messages per India Standard Time day and records campaign results in `WhatsAppLogs`.
+
+Meta setup: create a Meta app with the WhatsApp use case, connect the clinic business phone number, create and approve the message template, then create a system-user access token and assign the WhatsApp assets. See [Meta Cloud API setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started/) and [WhatsApp pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/).
+
 ## Run
 
 From the solution directory:
