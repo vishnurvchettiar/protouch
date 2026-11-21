@@ -23,15 +23,6 @@ public static class MongoDataMigrator
         var destination = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var mongo = scope.ServiceProvider.GetRequiredService<IMongoDatabase>();
 
-        var collections = await mongo.ListCollectionNames().ToListAsync();
-        foreach (var collectionName in collections)
-        {
-            var count = await mongo.GetCollection<BsonDocument>(collectionName)
-                .CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty);
-            if (count > 0)
-                throw new InvalidOperationException($"Atlas database already contains documents in '{collectionName}'. Migration stopped without changing existing Atlas data. Use a new empty database for the initial import.");
-        }
-
         var fullSourcePath = Path.GetFullPath(sqlitePath);
         var safeCopyPath = Path.Combine(Path.GetTempPath(), $"protouch-migration-{Guid.NewGuid():N}.db");
         try
@@ -47,16 +38,26 @@ public static class MongoDataMigrator
             await source.Database.MigrateAsync();
             await destination.Database.EnsureCreatedAsync();
 
+            var userIdMap = await BuildUserIdMapAsync(source, destination);
+            var roleIdMap = await BuildRoleIdMapAsync(source, destination);
             var rowCount = 0;
+            var importedDailyLogIds = new HashSet<int>();
+            var importedSettingIds = new HashSet<int>();
+            var importedDocumentIds = new HashSet<Guid>();
             foreach (var entityType in source.Model.GetEntityTypes().OrderBy(entity => MigrationOrder(entity.ClrType)))
             {
                 var method = typeof(MongoDataMigrator).GetMethod(nameof(CopyEntityTypeAsync), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(entityType.ClrType);
-                var task = (Task<int>)method.Invoke(null, [source, destination, mongo])!;
-                rowCount += await task;
+                var task = (Task<CopyResult>)method.Invoke(null, [source, destination, mongo, userIdMap, roleIdMap])!;
+                var copied = await task;
+                rowCount += copied.Count;
+                if (entityType.ClrType == typeof(DailyLog)) importedDailyLogIds.UnionWith(copied.IntIds);
+                if (entityType.ClrType == typeof(Setting)) importedSettingIds.UnionWith(copied.IntIds);
+                if (entityType.ClrType == typeof(DietPlanDocument)) importedDocumentIds.UnionWith(copied.GuidIds);
             }
 
-            var filesCopied = await MigrateReferencedFilesAsync(source, destination, contentRoot);
+            var filesCopied = await MigrateReferencedFilesAsync(source, destination, contentRoot,
+                importedDailyLogIds, importedSettingIds, importedDocumentIds);
             await destination.SaveChangesAsync();
             Console.WriteLine($"MongoDB migration completed. Copied {rowCount} database records and {filesCopied} referenced uploads.");
         }
@@ -69,28 +70,115 @@ public static class MongoDataMigrator
         }
     }
 
-    private static int MigrationOrder(Type type) => type == typeof(ApplicationUser) ? 0 :
-        type == typeof(Microsoft.AspNetCore.Identity.IdentityRole) ? 1 : 2;
+    private static int MigrationOrder(Type type) =>
+        type == typeof(Microsoft.AspNetCore.Identity.IdentityRole) ? 0 :
+        type == typeof(ApplicationUser) ? 1 : 2;
 
-    private static async Task<int> CopyEntityTypeAsync<TEntity>(ApplicationDbContext source, ApplicationDbContext destination, IMongoDatabase mongo)
+    private sealed record CopyResult(int Count, HashSet<int> IntIds, HashSet<Guid> GuidIds);
+
+    private static async Task<Dictionary<string, string>> BuildRoleIdMapAsync(ApplicationDbContext source, ApplicationDbContext destination)
+    {
+        var sourceRoles = await source.Roles.AsNoTracking().ToListAsync();
+        var targetRoles = await destination.Roles.AsNoTracking().ToListAsync();
+        var byName = targetRoles.Where(role => !string.IsNullOrWhiteSpace(role.NormalizedName))
+            .ToDictionary(role => role.NormalizedName!, StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var role in sourceRoles)
+        {
+            if (byName.TryGetValue(role.NormalizedName ?? role.Name ?? string.Empty, out var existing))
+                map[role.Id] = existing.Id;
+            else
+                map[role.Id] = role.Id;
+        }
+        return map;
+    }
+
+    private static async Task<Dictionary<string, string>> BuildUserIdMapAsync(ApplicationDbContext source, ApplicationDbContext destination)
+    {
+        var sourceUsers = await source.Users.AsNoTracking().ToListAsync();
+        var targetUsers = await destination.Users.AsNoTracking().ToListAsync();
+        var byName = targetUsers.Where(user => !string.IsNullOrWhiteSpace(user.NormalizedUserName))
+            .ToDictionary(user => user.NormalizedUserName!, StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var user in sourceUsers)
+        {
+            if (byName.TryGetValue(user.NormalizedUserName ?? user.UserName ?? string.Empty, out var existing))
+                map[user.Id] = existing.Id;
+            else
+                map[user.Id] = user.Id;
+        }
+        return map;
+    }
+
+    private static async Task<CopyResult> CopyEntityTypeAsync<TEntity>(ApplicationDbContext source, ApplicationDbContext destination,
+        IMongoDatabase mongo, IReadOnlyDictionary<string, string> userIdMap, IReadOnlyDictionary<string, string> roleIdMap)
         where TEntity : class
     {
         var records = await source.Set<TEntity>().AsNoTracking().ToListAsync();
-        if (records.Count == 0) return 0;
-        destination.Set<TEntity>().AddRange(records);
+        if (records.Count == 0) return new CopyResult(0, [], []);
+
+        var entityType = source.Model.FindEntityType(typeof(TEntity))!;
+        var keyProperties = entityType.FindPrimaryKey()?.Properties ?? [];
+        var existingRecords = await destination.Set<TEntity>().AsNoTracking().ToListAsync();
+        var existingKeys = existingRecords.Select(record => KeyOf(record, keyProperties)).ToHashSet(StringComparer.Ordinal);
+        var uniqueIndexKeys = entityType.GetIndexes().Where(index => index.IsUnique)
+            .ToDictionary(index => index, index => existingRecords.Select(record => KeyOf(record, index.Properties))
+                .ToHashSet(StringComparer.Ordinal));
+        var added = new List<TEntity>();
+        var importedIds = new HashSet<int>();
+        var importedGuidIds = new HashSet<Guid>();
+        foreach (var record in records)
+        {
+            RemapForeignKeys(record, entityType, userIdMap, roleIdMap);
+            var primaryKey = KeyOf(record, keyProperties);
+            if (existingKeys.Contains(primaryKey)) continue;
+            if (uniqueIndexKeys.Any(index => index.Value.Contains(KeyOf(record, index.Key.Properties)))) continue;
+
+            added.Add(record);
+            existingKeys.Add(primaryKey);
+            foreach (var index in uniqueIndexKeys)
+                index.Value.Add(KeyOf(record, index.Key.Properties));
+            var id = entityType.FindProperty("Id");
+            if (id?.ClrType == typeof(int)) importedIds.Add((int)(id.PropertyInfo?.GetValue(record) ?? 0));
+            else if (id?.ClrType == typeof(Guid)) importedGuidIds.Add((Guid)(id.PropertyInfo?.GetValue(record) ?? Guid.Empty));
+        }
+
+        if (added.Count == 0) return new CopyResult(0, importedIds, importedGuidIds);
+        destination.Set<TEntity>().AddRange(added);
         await destination.SaveChangesAsync();
 
-        var idProperty = typeof(TEntity).GetProperty("Id");
-        if (idProperty?.PropertyType == typeof(int))
+        var idProperty = entityType.FindProperty("Id");
+        if (idProperty?.ClrType == typeof(int))
         {
-            var highestId = records.Max(record => (int)(idProperty.GetValue(record) ?? 0));
+            var highestId = existingRecords.Concat(added)
+                .Max(record => (int)(idProperty.PropertyInfo?.GetValue(record) ?? 0));
             var sequenceName = typeof(TEntity).FullName ?? typeof(TEntity).Name;
             await mongo.GetCollection<BsonDocument>("__protouch_sequences").UpdateOneAsync(
                 Builders<BsonDocument>.Filter.Eq("_id", sequenceName),
                 Builders<BsonDocument>.Update.Max("value", highestId),
                 new UpdateOptions { IsUpsert = true });
         }
-        return records.Count;
+        return new CopyResult(added.Count, importedIds, importedGuidIds);
+    }
+
+    private static string KeyOf(object entity, IReadOnlyList<IProperty> properties) =>
+        string.Join("\u001f", properties.Select(property => Convert.ToString(property.PropertyInfo?.GetValue(entity), System.Globalization.CultureInfo.InvariantCulture) ?? "<null>"));
+
+    private static void RemapForeignKeys<TEntity>(TEntity entity, IEntityType entityType,
+        IReadOnlyDictionary<string, string> userIdMap, IReadOnlyDictionary<string, string> roleIdMap)
+        where TEntity : class
+    {
+        foreach (var property in entityType.GetProperties())
+        {
+            if (property.ClrType != typeof(string) || property.PropertyInfo == null) continue;
+            var name = property.Name;
+            var value = property.PropertyInfo.GetValue(entity) as string;
+            if (value == null) continue;
+            if (name == "RoleId" && roleIdMap.TryGetValue(value, out var roleId))
+                property.PropertyInfo.SetValue(entity, roleId);
+            else if (name.EndsWith("UserId", StringComparison.Ordinal) && userIdMap.TryGetValue(value, out var userId))
+                property.PropertyInfo.SetValue(entity, userId);
+        }
     }
 
     private static async Task CreateConsistentSqliteCopyAsync(string sourcePath, string copyPath)
@@ -109,11 +197,14 @@ public static class MongoDataMigrator
     private static async Task<int> MigrateReferencedFilesAsync(
         ApplicationDbContext source,
         ApplicationDbContext destination,
-        string contentRoot)
+        string contentRoot,
+        IReadOnlySet<int> importedDailyLogIds,
+        IReadOnlySet<int> importedSettingIds,
+        IReadOnlySet<Guid> importedDocumentIds)
     {
         var copied = 0;
         var logs = await source.DailyLogs.AsNoTracking().ToListAsync();
-        foreach (var log in logs.Where(item => !string.IsNullOrWhiteSpace(item.MealPhotoUrl)))
+        foreach (var log in logs.Where(item => importedDailyLogIds.Contains(item.Id) && !string.IsNullOrWhiteSpace(item.MealPhotoUrl)))
         {
             var newUrl = await CopyImageAsync(log.MealPhotoUrl, log.UserId, contentRoot, destination);
             if (newUrl != null)
@@ -125,7 +216,7 @@ public static class MongoDataMigrator
         }
 
         var settings = await source.Settings.AsNoTracking().Where(setting => setting.Key.StartsWith("ClientPhoto:")).ToListAsync();
-        foreach (var setting in settings)
+        foreach (var setting in settings.Where(item => importedSettingIds.Contains(item.Id)))
         {
             var owner = setting.Key["ClientPhoto:".Length..];
             var newUrl = await CopyImageAsync(setting.Value, owner, contentRoot, destination);
@@ -138,7 +229,7 @@ public static class MongoDataMigrator
         }
 
         var documents = await source.DietPlanDocuments.AsNoTracking().ToListAsync();
-        foreach (var document in documents)
+        foreach (var document in documents.Where(item => importedDocumentIds.Contains(item.Id)))
         {
             var ownerKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.ClientUserId)));
             var path = Path.Combine(contentRoot, "App_Data", "diet-plan-documents", ownerKey, Path.GetFileName(document.StoredFileName));

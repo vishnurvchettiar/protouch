@@ -224,7 +224,7 @@
                     <div class="pt-field"><label for="nu-name">Full name</label><input id="nu-name" class="pt-input" @bind="newName" /></div>
                     <div class="pt-field"><label for="nu-role">Role</label><select id="nu-role" class="pt-input" @bind="newRole" disabled="@(editingUserId != null)"><option>Client</option><option>Admin</option></select></div>
                     <div class="pt-field"><label for="nu-email">Email / username</label><input id="nu-email" class="pt-input" type="email" @bind="newEmail" disabled="@(editingUserId != null)" /></div>
-                    <div class="pt-field"><label for="nu-phone">WhatsApp number</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="98765 43210" /></div>
+                    <div class="pt-field"><label for="nu-phone">WhatsApp number</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="+919876543210" required /><small class="pt-muted">Required for sign-in codes and account delivery.</small></div>
                 </div>
                 @if (newRole == "Client" && editingUserId == null)
                 {
@@ -262,8 +262,8 @@
                         <h4>Login created</h4>
                         <div class="credential-row"><span>Login</span><strong>@lastCreatedEmail</strong></div>
                         <div class="credential-row"><span>Temporary password</span><strong>@lastCreatedPassword</strong></div>
-                        @if (!string.IsNullOrWhiteSpace(lastCredentialWhatsAppLink)) { <a class="pt-btn pt-btn--pri" target="_blank" rel="noopener" href="@lastCredentialWhatsAppLink">Send credentials via WhatsApp</a> }
-                        else { <span class="pt-muted">No phone number provided. Share the credentials manually.</span> }
+                        @if (!string.IsNullOrWhiteSpace(lastCredentialWhatsAppLink)) { <a class="pt-btn pt-btn--pri" target="_blank" rel="noopener" href="@lastCredentialWhatsAppLink">Open WhatsApp and tap Send</a> }
+                        else { <span class="pt-muted">Credentials were sent to the user's WhatsApp number.</span> }
                     </div>
                 }
             </div>
@@ -1306,21 +1306,47 @@
         creatingUser = true;
         try {
             if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail)) { createUserMessage = "Name and email are required."; createUserSuccess = false; return; }
+            if (ClinicService.CanonicalPhone(newPhone) == null) { createUserMessage = "Enter a valid WhatsApp number. It is required for account delivery and sign-in codes."; createUserSuccess = false; return; }
             if (await UserManager.FindByEmailAsync(newEmail.Trim()) != null) { createUserMessage = "A user with this email already exists."; createUserSuccess = false; return; }
             if (!string.IsNullOrWhiteSpace(newPhone) && await ClinicService.IsPhoneRegisteredAsync(newPhone)) { createUserMessage = "This mobile number already belongs to another account."; createUserSuccess = false; return; }
-            var password = $"PT{Random.Shared.Next(100000, 999999)}!a";
+            var password = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)) + "aA1!";
             var user = new ApplicationUser { UserName = newEmail.Trim(), Email = newEmail.Trim(), EmailConfirmed = true, FullName = newName.Trim(), PhoneNumber = newPhone.Trim() };
             var result = await UserManager.CreateAsync(user, password);
             if (!result.Succeeded) { createUserMessage = string.Join(" ", result.Errors.Select(x => x.Description)); createUserSuccess = false; return; }
-            await UserManager.AddToRoleAsync(user, newRole);
+            var roleResult = await UserManager.AddToRoleAsync(user, newRole);
+            if (!roleResult.Succeeded)
+            {
+                await UserManager.DeleteAsync(user);
+                createUserMessage = string.Join(" ", roleResult.Errors.Select(x => x.Description));
+                createUserSuccess = false;
+                return;
+            }
             if (newRole == "Client") {
                 await ClinicService.EnsureClientProfileExistsAsync(user.Id, newStartWeight, newTargetWeight, newHeight);
                 var profile = await ClinicService.GetClientProfileByUserIdAsync(user.Id);
                 if (profile != null) { profile.DoctorNotes = newNotes; await ClinicService.UpdateClientProfileAsync(profile); }
             }
             lastCreatedEmail = user.Email!; lastCreatedPassword = password;
-            lastCredentialWhatsAppLink = !string.IsNullOrWhiteSpace(user.PhoneNumber) ? ClinicService.BuildWhatsAppLink(user.PhoneNumber, $"Hello {user.FullName}, your ProTouch login is {user.Email}. Temporary password: {password}") : "";
-            createUserMessage = $"{newRole} created successfully."; createUserSuccess = true;
+            var credentialsMessage = $"Hello {user.FullName}, your ProTouch account is ready. Login: {user.Email}. Temporary password: {password}. You will also need the WhatsApp verification code at sign-in. Change this password after logging in.";
+            lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(user.PhoneNumber!, credentialsMessage);
+            if (ClinicService.GetWhatsAppMode() == "Twilio")
+            {
+                try
+                {
+                    await ClinicService.SendLoginCredentialsWhatsAppAsync(user.PhoneNumber!, credentialsMessage);
+                    lastCredentialWhatsAppLink = "";
+                    createUserMessage = $"{newRole} created and temporary login credentials sent to WhatsApp.";
+                }
+                catch (InvalidOperationException ex)
+                {
+                    createUserMessage = $"{newRole} created, but automatic WhatsApp delivery failed: {ex.Message} Use the WhatsApp button to send it manually.";
+                }
+            }
+            else
+            {
+                createUserMessage = $"{newRole} created. Open WhatsApp and tap Send to deliver the temporary login credentials.";
+            }
+            createUserSuccess = true;
             newName = newEmail = newPhone = newNotes = ""; newRole = "Client"; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
             await LoadAdminDataAsync();
         } finally { creatingUser = false; }

@@ -1367,6 +1367,48 @@ public class ClinicService
         await _db.SaveChangesAsync();
     }
 
+    /// <summary>Sends one-time account credentials without writing the password to WhatsApp logs.</summary>
+    public async Task SendLoginCredentialsWhatsAppAsync(string toPhone, string messageText)
+    {
+        if (GetWhatsAppMode() != "Twilio")
+            throw new InvalidOperationException("Live WhatsApp delivery is not enabled. Open the WhatsApp link and press Send manually.");
+
+        var cfg = GetTwilioConfig();
+        if (string.IsNullOrWhiteSpace(cfg.Sid) || string.IsNullOrWhiteSpace(cfg.Token))
+            throw new InvalidOperationException("WhatsApp is set to live mode, but the Twilio Account SID or Auth token is missing.");
+
+        var canon = CanonicalPhone(toPhone);
+        var recipient = canon == null ? null : ToWhatsAppAddress("+" + canon);
+        if (recipient == null)
+            throw new ArgumentException("Enter a valid WhatsApp number in international format.", nameof(toPhone));
+
+        MessageResource message;
+        try
+        {
+            TwilioClient.Init(cfg.Sid, cfg.Token);
+            message = await MessageResource.CreateAsync(
+                body: messageText,
+                from: new Twilio.Types.PhoneNumber(ToWhatsAppSender(cfg.From)),
+                to: new Twilio.Types.PhoneNumber(recipient));
+        }
+        catch (Exception ex) when (ex is Twilio.Exceptions.TwilioException)
+        {
+            _logger.LogError(ex, "Twilio could not send new-account credentials to {Phone}", MaskPhone(canon));
+            throw new InvalidOperationException(DescribeTwilioError(ex), ex);
+        }
+
+        _db.WhatsAppLogs.Add(new WhatsAppLog
+        {
+            TargetAudience = $"Account credentials: {MaskPhone(canon)}",
+            MessageTemplate = "Temporary account credentials sent via WhatsApp",
+            RecipientCount = 1,
+            SentAt = DateTime.UtcNow,
+            Status = message.Status.ToString(),
+            LogDetail = JsonSerializer.Serialize(new[] { new { Phone = MaskPhone(canon), Sid = message.Sid } })
+        });
+        await _db.SaveChangesAsync();
+    }
+
     // Task 4.3: Bulk campaign with delay + progress (Req 11.1–11.4)
     public async Task SendBulkWhatsAppCampaignAsync(
         string audienceType,
