@@ -1184,6 +1184,52 @@ public class ClinicService
         return users.FirstOrDefault(u => u.Id != exceptUserId && CanonicalPhone(u.PhoneNumber) == canon);
     }
 
+    public async Task<ClientInvitation> CreateClientInvitationAsync(
+        string fullName, string email, string phone, double startWeight, double targetWeight, double height, string? doctorNotes)
+    {
+        var canonicalPhone = CanonicalPhone(phone) ?? throw new ArgumentException("Enter a valid 10-digit mobile number.", nameof(phone));
+        var canonicalEmail = email.Trim();
+        var now = DateTime.UtcNow;
+        var pendingEmail = await _db.ClientInvitations.FirstOrDefaultAsync(invitation =>
+            invitation.Email == canonicalEmail && invitation.Status == "Pending" && invitation.ExpiresAtUtc > now);
+        if (pendingEmail != null && pendingEmail.PhoneNumber != canonicalPhone)
+            throw new InvalidOperationException("An active invitation already uses this email address.");
+
+        var invitation = await _db.ClientInvitations.FirstOrDefaultAsync(item =>
+            item.PhoneNumber == canonicalPhone && item.Status == "Pending" && item.ExpiresAtUtc > now);
+        if (invitation == null)
+        {
+            invitation = new ClientInvitation { PhoneNumber = canonicalPhone };
+            _db.ClientInvitations.Add(invitation);
+        }
+
+        invitation.FullName = fullName.Trim();
+        invitation.Email = canonicalEmail;
+        invitation.StartWeight = startWeight;
+        invitation.TargetWeight = targetWeight;
+        invitation.Height = height;
+        invitation.DoctorNotes = (doctorNotes ?? string.Empty).Trim();
+        invitation.Status = "Pending";
+        invitation.InvitedAtUtc = now;
+        invitation.ExpiresAtUtc = now.AddDays(7);
+        await _db.SaveChangesAsync();
+        return invitation;
+    }
+
+    public async Task<ClientInvitation?> GetActiveClientInvitationAsync(Guid id) =>
+        await _db.ClientInvitations.FirstOrDefaultAsync(invitation =>
+            invitation.Id == id && invitation.Status == "Pending" && invitation.ExpiresAtUtc > DateTime.UtcNow);
+
+    public async Task<bool> AcceptClientInvitationAsync(Guid id)
+    {
+        var invitation = await GetActiveClientInvitationAsync(id);
+        if (invitation == null) return false;
+        invitation.Status = "Accepted";
+        invitation.AcceptedAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
     /// <summary>
     /// Sends a 6 digit code to the number over WhatsApp. Limits: one code every 30 seconds and five an hour per number.
     /// Codes are stored hashed, last 5 minutes and work once.

@@ -38,6 +38,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
 
     // Patient feedback from the homepage feedback widget
     public DbSet<SiteFeedback> SiteFeedbacks { get; set; }
+    public DbSet<ClientInvitation> ClientInvitations { get; set; }
 
     // Uploaded photos, kept in the database so they survive redeploys
     public DbSet<StoredFile> StoredFiles { get; set; }
@@ -62,6 +63,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
         builder.Entity<StoredFile>()
             .HasIndex(file => file.Path)
             .IsUnique();
+        builder.Entity<ClientInvitation>()
+            .HasIndex(invitation => new { invitation.PhoneNumber, invitation.Status, invitation.ExpiresAtUtc });
         builder.Entity<ApplicationUser>().HasIndex(user => user.NormalizedUserName).IsUnique();
         builder.Entity<IdentityRole>().HasIndex(role => role.NormalizedName).IsUnique();
 

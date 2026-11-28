@@ -210,8 +210,8 @@
     {
         <div class="pt-ov-head">
             <div>
-                <h1 class="pt-ov-title">@(editingUserId == null ? "Add user" : "Edit user")</h1>
-                <span class="pt-ov-sub">@(editingUserId == null ? "Create a login and assign a role" : "Update this person's details")</span>
+                <h1 class="pt-ov-title">@(editingUserId == null ? "Invite client" : "Edit user")</h1>
+                <span class="pt-ov-sub">@(editingUserId == null ? "Send a secure activation link; clients set their own password" : "Update this person's details")</span>
             </div>
             @if (editingUserId != null)
             {
@@ -222,11 +222,11 @@
             <div class="pt-card pt-form">
                 <div class="pt-grid2">
                     <div class="pt-field"><label for="nu-name">Full name</label><input id="nu-name" class="pt-input" @bind="newName" /></div>
-                    <div class="pt-field"><label for="nu-role">Role</label><select id="nu-role" class="pt-input" @bind="newRole" disabled="@(editingUserId != null)"><option>Client</option><option>Admin</option></select></div>
+                    @if (editingUserId != null) { <div class="pt-field"><label>Role</label><input class="pt-input" value="Client" disabled /></div> }
                     <div class="pt-field"><label for="nu-email">Email / username</label><input id="nu-email" class="pt-input" type="email" @bind="newEmail" disabled="@(editingUserId != null)" /></div>
-                    <div class="pt-field"><label for="nu-phone">WhatsApp number</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="98765 43210" /></div>
+                    <div class="pt-field"><label for="nu-phone">Mobile number (OTP and WhatsApp)</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="98765 43210" required /></div>
                 </div>
-                @if (newRole == "Client" && editingUserId == null)
+                @if (editingUserId == null)
                 {
                     <div class="pt-form-section">Treatment details <span>clients only</span></div>
                     <div class="pt-grid3">
@@ -239,7 +239,7 @@
                 <div class="pt-form-actions">
                     @if (editingUserId == null)
                     {
-                        <button type="button" class="pt-btn pt-btn--pri" @onclick="CreateUser" disabled="@creatingUser">@(creatingUser ? "Creating..." : "Create user")</button>
+                        <button type="button" class="pt-btn pt-btn--pri" @onclick="CreateClientInvitation" disabled="@creatingUser">@(creatingUser ? "Preparing invite..." : "Create invitation")</button>
                     }
                     else
                     {
@@ -253,17 +253,15 @@
                 <div class="pt-role-help">
                     <span class="pt-ov-status pt-ov-status--ok">Client</span>
                     <p>Sees their own dashboard, logs weight and meals, books appointments and reads their diet plan.</p>
-                    <span class="pt-ov-status pt-ov-status--info">Admin</span>
-                    <p>Manages clients, visits, bookings and WhatsApp. Create admins sparingly.</p>
+                    <span class="pt-ov-status pt-ov-status--info">Invite-only</span>
+                    <p>Clients activate through their invited mobile number and choose a password after OTP verification.</p>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(lastCreatedEmail))
                 {
                     <div class="pt-created">
-                        <h4>Login created</h4>
-                        <div class="credential-row"><span>Login</span><strong>@lastCreatedEmail</strong></div>
-                        <div class="credential-row"><span>Temporary password</span><strong>@lastCreatedPassword</strong></div>
-                        @if (!string.IsNullOrWhiteSpace(lastCredentialWhatsAppLink)) { <a class="pt-btn pt-btn--pri" target="_blank" rel="noopener" href="@lastCredentialWhatsAppLink">Send credentials via WhatsApp</a> }
-                        else { <span class="pt-muted">No phone number provided. Share the credentials manually.</span> }
+                        <h4>Invitation ready</h4>
+                        <div class="credential-row"><span>Client</span><strong>@lastCreatedEmail</strong></div>
+                        @if (!string.IsNullOrWhiteSpace(lastCredentialWhatsAppLink)) { <a class="pt-btn pt-btn--pri" target="_blank" rel="noopener" href="@lastCredentialWhatsAppLink">Send activation link via WhatsApp</a> }
                     </div>
                 }
             </div>
@@ -1008,8 +1006,8 @@
 
     // Add/Edit user
     private string? editingUserId = null;
-    private string newName = "", newEmail = "", newPhone = "", newNotes = "", newRole = "Client", createUserMessage = "";
-    private string lastCreatedEmail = "", lastCreatedPassword = "", lastCredentialWhatsAppLink = "";
+    private string newName = "", newEmail = "", newPhone = "", newNotes = "", createUserMessage = "";
+    private string lastCreatedEmail = "", lastCredentialWhatsAppLink = "";
     private double newStartWeight = 70, newTargetWeight = 65, newHeight = 170;
     private bool creatingUser, createUserSuccess;
 
@@ -1273,11 +1271,10 @@
         newEmail = client.User?.Email ?? "";
         newPhone = client.User?.PhoneNumber ?? "";
         newNotes = client.DoctorNotes ?? "";
-        newRole = "Client";
         NavigateToTab("add");
     }
 
-    private void CancelEditUser() { editingUserId = null; newName = newEmail = newPhone = newNotes = ""; newRole = "Client"; }
+    private void CancelEditUser() { editingUserId = null; newName = newEmail = newPhone = newNotes = ""; }
 
     private async Task SaveEditUser()
     {
@@ -1301,29 +1298,21 @@
         } finally { creatingUser = false; }
     }
 
-    private async Task CreateUser()
+    private async Task CreateClientInvitation()
     {
         creatingUser = true;
         try {
-            if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail)) { createUserMessage = "Name and email are required."; createUserSuccess = false; return; }
+            if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail) || string.IsNullOrWhiteSpace(newPhone)) { createUserMessage = "Name, email and mobile number are required."; createUserSuccess = false; return; }
             if (await UserManager.FindByEmailAsync(newEmail.Trim()) != null) { createUserMessage = "A user with this email already exists."; createUserSuccess = false; return; }
-            if (!string.IsNullOrWhiteSpace(newPhone) && await ClinicService.IsPhoneRegisteredAsync(newPhone)) { createUserMessage = "This mobile number already belongs to another account."; createUserSuccess = false; return; }
-            var password = $"PT{Random.Shared.Next(100000, 999999)}!a";
-            var user = new ApplicationUser { UserName = newEmail.Trim(), Email = newEmail.Trim(), EmailConfirmed = true, FullName = newName.Trim(), PhoneNumber = newPhone.Trim() };
-            var result = await UserManager.CreateAsync(user, password);
-            if (!result.Succeeded) { createUserMessage = string.Join(" ", result.Errors.Select(x => x.Description)); createUserSuccess = false; return; }
-            await UserManager.AddToRoleAsync(user, newRole);
-            if (newRole == "Client") {
-                await ClinicService.EnsureClientProfileExistsAsync(user.Id, newStartWeight, newTargetWeight, newHeight);
-                var profile = await ClinicService.GetClientProfileByUserIdAsync(user.Id);
-                if (profile != null) { profile.DoctorNotes = newNotes; await ClinicService.UpdateClientProfileAsync(profile); }
-            }
-            lastCreatedEmail = user.Email!; lastCreatedPassword = password;
-            lastCredentialWhatsAppLink = !string.IsNullOrWhiteSpace(user.PhoneNumber) ? ClinicService.BuildWhatsAppLink(user.PhoneNumber, $"Hello {user.FullName}, your ProTouch login is {user.Email}. Temporary password: {password}") : "";
-            createUserMessage = $"{newRole} created successfully."; createUserSuccess = true;
-            newName = newEmail = newPhone = newNotes = ""; newRole = "Client"; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
-            await LoadAdminDataAsync();
-        } finally { creatingUser = false; }
+            if (await ClinicService.IsPhoneRegisteredAsync(newPhone)) { createUserMessage = "This mobile number already belongs to an account."; createUserSuccess = false; return; }
+            var invitation = await ClinicService.CreateClientInvitationAsync(newName, newEmail, newPhone, newStartWeight, newTargetWeight, newHeight, newNotes);
+            var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
+            lastCreatedEmail = newName.Trim();
+            lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(newPhone, $"Hello {newName.Trim()}, ProTouch has invited you to activate your client account. Open this secure link and verify your mobile number: {activationUrl}");
+            createUserMessage = "Invitation created. Send the activation link to the client."; createUserSuccess = true;
+            newName = newEmail = newPhone = newNotes = ""; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
+        } catch (Exception ex) { createUserMessage = ex.Message; createUserSuccess = false; }
+        finally { creatingUser = false; }
     }
 
     // Visit CRUD (Task 9.1)
