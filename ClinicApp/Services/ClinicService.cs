@@ -8,8 +8,8 @@ using ClinicApp.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Twilio;
-using Twilio.Rest.Api.V2010.Account;
+using System.Net.Http;
+using System.Net.Http.Json;
 
 namespace ClinicApp.Services;
 
@@ -19,7 +19,7 @@ public record CsvPreviewRow(string RecipientName, string RecipientPhone, string 
 /// <summary>Outcome of a bulk WhatsApp campaign.</summary>
 public record CampaignResult(int Sent, int Simulated, int Failed, int Skipped, string Mode);
 
-/// <summary>Outcome of asking for a one-time code. TestCode is only set when WhatsApp is not in live (Twilio) mode.</summary>
+/// <summary>Outcome of asking for a one-time code. TestCode is only set in simulated mode.</summary>
 public record OtpSendResult(bool Sent, string? Error, int RetryAfterSeconds, string? TestCode);
 
 /// <summary>Outcome of checking a one-time code.</summary>
@@ -27,6 +27,7 @@ public record OtpVerifyResult(bool Ok, string? Error, int AttemptsLeft);
 
 public class ClinicService
 {
+    private static readonly HttpClient MessagingHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly ApplicationDbContext _db;
     private readonly IConfiguration _config;
     private readonly IFileStorage? _fileStorage;
@@ -53,13 +54,14 @@ public class ClinicService
     // New: read runtime setting from DB; fallback to configuration
     public string GetWhatsAppMode()
     {
+        string configured;
         try
         {
             var s = _db.Settings.FirstOrDefault(st => st.Key == "WhatsApp:Mode");
-            if (s != null && !string.IsNullOrEmpty(s.Value)) return s.Value;
+            configured = s != null && !string.IsNullOrEmpty(s.Value) ? s.Value : _config.GetValue<string>("WhatsApp:Mode") ?? "Mock";
         }
-        catch { /* ignore if migrations not applied yet */ }
-        return _config.GetValue<string>("WhatsApp:Mode") ?? "Mock";
+        catch { configured = _config.GetValue<string>("WhatsApp:Mode") ?? "Mock"; /* ignore if migrations not applied yet */ }
+        return string.Equals(configured, "MSG91", StringComparison.OrdinalIgnoreCase) ? "MSG91" : "Mock";
     }
 
     public async Task SetSettingAsync(string key, string value)
@@ -84,61 +86,89 @@ public class ClinicService
         return s?.Value;
     }
 
-    private (string Sid, string Token, string From) GetTwilioConfig()
+    private string GetMsg91Setting(string name)
     {
-        // Saved settings win, but a blank saved value must not hide a good appsettings value.
-        string Pick(string key)
-        {
-            var saved = _db.Settings.FirstOrDefault(s => s.Key == key)?.Value;
-            return (!string.IsNullOrWhiteSpace(saved) ? saved : _config[key] ?? string.Empty).Trim();
-        }
-        var from = Pick("WhatsApp:Twilio:From");
-        if (from.Length == 0) from = "whatsapp:+14155238886";
-        return (Pick("WhatsApp:Twilio:AccountSid"), Pick("WhatsApp:Twilio:AuthToken"), from);
+        var key = $"MSG91:{name}";
+        var saved = _db.Settings.FirstOrDefault(s => s.Key == key)?.Value;
+        return (!string.IsNullOrWhiteSpace(saved) ? saved : _config[key] ?? string.Empty).Trim();
     }
 
-    /// <summary>
-    /// Returns the Twilio "from" address, or explains why it cannot work. The sending number must be a
-    /// Twilio WhatsApp sender (for example the sandbox whatsapp:+14155238886), not the clinic's own phone number.
-    /// </summary>
-    public static string ToWhatsAppSender(string? raw)
+    private (string AuthKey, string OtpTemplateId, string WhatsAppNumber, string WhatsAppTemplate, string WhatsAppLanguage) GetMsg91Config()
     {
-        var from = (raw ?? string.Empty).Trim();
-        var number = from.StartsWith("whatsapp:", StringComparison.OrdinalIgnoreCase) ? from["whatsapp:".Length..].Trim() : from;
-        var digits = new string(number.Where(char.IsDigit).ToArray());
-        if (!number.StartsWith("+") || digits.Length < 11)
-            throw new InvalidOperationException("The Sending number must be a Twilio WhatsApp sender in full international format, for example whatsapp:+14155238886 (the Twilio sandbox). It cannot be the clinic's own 10-digit phone number.");
-        return "whatsapp:" + number;
+        return (GetMsg91Setting("AuthKey"), GetMsg91Setting("OtpTemplateId"), GetMsg91Setting("WhatsAppIntegratedNumber"),
+            GetMsg91Setting("WhatsAppTemplateName"), GetMsg91Setting("WhatsAppTemplateLanguage") is { Length: > 0 } language ? language : "en");
     }
 
-    /// <summary>Turns a Twilio failure into a sentence the clinic can act on.</summary>
-    public static string DescribeTwilioError(Exception ex)
+    private static string Msg91InternationalPhone(string? raw)
     {
-        if (ex is Twilio.Exceptions.AuthenticationException)
-            return "Twilio rejected the Account SID or Auth token (error 20003). Re-enter both from the Twilio Console, with no spaces.";
-        if (ex is Twilio.Exceptions.ApiException api)
+        var canonical = CanonicalPhone(raw);
+        return canonical == null ? throw new ArgumentException("Enter a valid mobile number with country code.", nameof(raw)) : canonical;
+    }
+
+    private async Task SendMsg91OtpAsync(string mobile, string otp)
+    {
+        var config = GetMsg91Config();
+        if (string.IsNullOrWhiteSpace(config.AuthKey) || string.IsNullOrWhiteSpace(config.OtpTemplateId))
+            throw new InvalidOperationException("Add the MSG91 Auth Key and approved SMS OTP Template ID in Settings first.");
+        var url = $"https://control.msg91.com/api/v5/otp?template_id={Uri.EscapeDataString(config.OtpTemplateId)}&mobile={Uri.EscapeDataString(mobile)}&otp={Uri.EscapeDataString(otp)}&otp_length={OtpDigits}&otp_expiry=5";
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.Headers.TryAddWithoutValidation("authkey", config.AuthKey);
+        request.Content = JsonContent.Create(new { });
+        using var response = await MessagingHttp.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode || !IsMsg91Success(body))
+            throw new InvalidOperationException($"MSG91 could not send the OTP (HTTP {(int)response.StatusCode}). Check the auth key, SMS template and account balance.");
+    }
+
+    private async Task SendMsg91WhatsAppBulkAsync(IEnumerable<(string Phone, string Message)> messages)
+    {
+        var config = GetMsg91Config();
+        if (string.IsNullOrWhiteSpace(config.AuthKey) || string.IsNullOrWhiteSpace(config.WhatsAppNumber) || string.IsNullOrWhiteSpace(config.WhatsAppTemplate))
+            throw new InvalidOperationException("Configure the MSG91 Auth Key, integrated WhatsApp number and approved WhatsApp template in Settings first.");
+        var recipients = messages.Select(item => new
         {
-            var hint = api.Code switch
+            to = new[] { Msg91InternationalPhone(item.Phone) },
+            components = new { body_1 = new { type = "text", value = item.Message } }
+        }).ToArray();
+        if (recipients.Length == 0) return;
+        var payload = new
+        {
+            integrated_number = Msg91InternationalPhone(config.WhatsAppNumber),
+            content_type = "template",
+            payload = new
             {
-                20003 => "The Account SID or Auth token is wrong. Re-enter both from the Twilio Console.",
-                20404 => "Twilio could not find that account or number. Check the Account SID and the sending number.",
-                21211 or 21614 => "That phone number is not valid for WhatsApp. Use a full number such as +919028027888.",
-                21408 => "This Twilio account is not allowed to message that country yet. Enable India in Twilio Messaging, Geo permissions.",
-                572002 => "This Twilio account is a trial, and a trial can only message numbers you have verified. Add the recipient number in Twilio Console, Phone Numbers, Verified Caller IDs, or upgrade the account.",
-                21608 => "A trial Twilio account can only message verified numbers. Verify the number in Twilio, or upgrade the account.",
-                21612 or 21606 => "The sending number cannot send WhatsApp messages. Use your WhatsApp sender in the form whatsapp:+14155238886.",
-                63007 => "The sending number is not set up as a WhatsApp sender. Check the Sending number in settings (it must start with whatsapp:).",
-                63015 => "The Twilio sandbox only reaches phones that joined it. Send the join code from that WhatsApp number first, then try again.",
-                63016 => "WhatsApp only allows free-text messages within 24 hours of the person's last message. Use an approved template, or ask them to message the clinic first.",
-                63003 => "Twilio could not find that WhatsApp number. Check the number and that WhatsApp is installed on it.",
-                63018 => "Twilio's WhatsApp rate limit was hit. Wait a minute and send fewer messages at a time.",
-                63024 => "That number is not a valid WhatsApp user.",
-                63038 => "The Twilio account reached its daily WhatsApp message limit.",
-                _ => api.Message
-            };
-            return $"{hint} (Twilio error {api.Code})";
+                messaging_product = "whatsapp",
+                type = "template",
+                template = new
+                {
+                    name = config.WhatsAppTemplate,
+                    language = new { code = config.WhatsAppLanguage, policy = "deterministic" },
+                    to_and_components = recipients
+                }
+            }
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/");
+        request.Headers.TryAddWithoutValidation("authkey", config.AuthKey);
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Content = JsonContent.Create(payload);
+        using var response = await MessagingHttp.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode || !IsMsg91Success(body))
+            throw new InvalidOperationException($"MSG91 WhatsApp send failed (HTTP {(int)response.StatusCode}). Check the approved template, integrated number and account status.");
+    }
+
+    private static bool IsMsg91Success(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.TryGetProperty("hasError", out var hasError) && hasError.ValueKind == JsonValueKind.True) return false;
+            if (root.TryGetProperty("status", out var status)) return string.Equals(status.GetString(), "success", StringComparison.OrdinalIgnoreCase);
+            if (root.TryGetProperty("type", out var type)) return string.Equals(type.GetString(), "success", StringComparison.OrdinalIgnoreCase);
+            return false;
         }
-        return ex.Message;
+        catch (JsonException) { return false; }
     }
 
     // ==========================================
@@ -283,7 +313,7 @@ public class ClinicService
     }
 
     /// <summary>
-    /// Builds the address Twilio needs for WhatsApp ("whatsapp:+91XXXXXXXXXX").
+    /// Builds a WhatsApp address for an Indian mobile number ("whatsapp:+91XXXXXXXXXX").
     /// Returns null when the number is not a valid 10-digit Indian mobile number.
     /// Addresses that already start with "whatsapp:" are passed through unchanged.
     /// </summary>
@@ -1006,37 +1036,64 @@ public class ClinicService
         var failed = 0;
         var simulated = 0;
 
-        foreach (var recipient in recipientList)
+        if (mode == "MSG91")
         {
-            var message = template
-                .Replace("{{Name}}", string.IsNullOrWhiteSpace(recipient.Name) ? "there" : recipient.Name)
-                .Replace("{Name}", string.IsNullOrWhiteSpace(recipient.Name) ? "there" : recipient.Name);
-            var messageWithFooter = AppendOptOutFooter(message, footer, out _);
-
-            try
+            var validBatch = new List<(CsvRecipient Recipient, string Message)>();
+            foreach (var recipient in recipientList)
             {
-                if (mode == "Twilio" && ToWhatsAppAddress(recipient.Phone) == null)
-                    throw new ArgumentException("Not a valid 10-digit phone number.");
-
-                await SendWhatsAppMessageAsync(recipient.Phone, messageWithFooter);
-                if (mode == "Twilio") sent++; else simulated++;
-                dispatchDetails.Add(new { Name = recipient.Name, Phone = recipient.Phone, Status = mode == "Twilio" ? "Sent" : "Simulated" });
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                _logger.LogError(ex, "Failed to send WhatsApp to {Phone}", recipient.Phone);
-                dispatchDetails.Add(new { Name = recipient.Name, Phone = recipient.Phone, Status = "Failed", Error = ex.Message });
+                if (CanonicalPhone(recipient.Phone) == null)
+                {
+                    failed++;
+                    dispatchDetails.Add(new { Name = recipient.Name, Phone = recipient.Phone, Status = "Failed", Error = "Not a valid mobile number." });
+                    continue;
+                }
+                var message = template.Replace("{{Name}}", string.IsNullOrWhiteSpace(recipient.Name) ? "there" : recipient.Name)
+                    .Replace("{Name}", string.IsNullOrWhiteSpace(recipient.Name) ? "there" : recipient.Name);
+                validBatch.Add((recipient, AppendOptOutFooter(message, footer, out _)));
             }
 
-            progress?.Report((sent + simulated, failed, total));
-
-            if (delayMs > 0)
-                await Task.Delay(delayMs);
+            foreach (var batch in validBatch.Chunk(100))
+            {
+                try
+                {
+                    await SendMsg91WhatsAppBulkAsync(batch.Select(item => (item.Recipient.Phone, item.Message)));
+                    sent += batch.Length;
+                    dispatchDetails.AddRange(batch.Select(item => (object)new { Name = item.Recipient.Name, Phone = item.Recipient.Phone, Status = "Queued with MSG91" }));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "MSG91 WhatsApp bulk request failed for {Count} recipients", batch.Length);
+                    failed += batch.Length;
+                    dispatchDetails.AddRange(batch.Select(item => (object)new { Name = item.Recipient.Name, Phone = item.Recipient.Phone, Status = "Failed", Error = ex.Message }));
+                }
+                progress?.Report((sent, failed, total));
+                if (delayMs > 0 && batch.Length == 100) await Task.Delay(delayMs);
+            }
+        }
+        else
+        {
+            foreach (var recipient in recipientList)
+            {
+                var message = template.Replace("{{Name}}", string.IsNullOrWhiteSpace(recipient.Name) ? "there" : recipient.Name)
+                    .Replace("{Name}", string.IsNullOrWhiteSpace(recipient.Name) ? "there" : recipient.Name);
+                var messageWithFooter = AppendOptOutFooter(message, footer, out _);
+                try
+                {
+                    await SendWhatsAppMessageAsync(recipient.Phone, messageWithFooter);
+                    simulated++;
+                    dispatchDetails.Add(new { Name = recipient.Name, Phone = recipient.Phone, Status = "Simulated" });
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    dispatchDetails.Add(new { Name = recipient.Name, Phone = recipient.Phone, Status = "Failed", Error = ex.Message });
+                }
+                progress?.Report((simulated, failed, total));
+            }
         }
 
         var status = failed > 0 ? $"Partial ({failed} failed)"
-                   : mode == "Twilio" ? "Bulk campaign dispatched"
+                   : mode == "MSG91" ? "Bulk campaign queued with MSG91"
                    : "Bulk campaign simulated";
         _db.WhatsAppLogs.Add(new WhatsAppLog
         {
@@ -1057,85 +1114,14 @@ public class ClinicService
     // ==========================================
     public async Task<string> GeneratePhoneOtpAsync(string phone)
     {
-        var recent = await _db.PhoneOtps
-            .Where(o => o.PhoneNumber == phone && !o.IsUsed)
-            .OrderByDescending(o => o.CreatedAt)
-            .FirstOrDefaultAsync();
-
-        if (recent != null && (DateTime.UtcNow - recent.CreatedAt).TotalSeconds < 60)
-        {
-            return recent.Code;
-        }
-
-        var rnd = new Random();
-        var code = rnd.Next(100000, 999999).ToString();
-
-        var otp = new PhoneOtp
-        {
-            PhoneNumber = phone,
-            Code = code,
-            ExpiresAt = DateTime.UtcNow.AddMinutes(5),
-            IsUsed = false,
-            CreatedAt = DateTime.UtcNow
-        };
-        _db.PhoneOtps.Add(otp);
-        await _db.SaveChangesAsync();
-
-        var mode = GetWhatsAppMode();
-        if (mode == "Twilio")
-        {
-            var cfg = GetTwilioConfig();
-            if (!string.IsNullOrEmpty(cfg.Sid) && !string.IsNullOrEmpty(cfg.Token))
-            {
-                TwilioClient.Init(cfg.Sid, cfg.Token);
-                var msg = MessageResource.Create(
-                    body: $"Your ProTouch verification code is: {code}",
-                    from: new Twilio.Types.PhoneNumber(ToWhatsAppSender(cfg.From)),
-                    to: new Twilio.Types.PhoneNumber(ToWhatsAppAddress(phone) ?? phone)
-                );
-                _db.WhatsAppLogs.Add(new WhatsAppLog
-                {
-                    TargetAudience = "OTP (Twilio)",
-                    MessageTemplate = $"OTP to {phone}: {code}",
-                    RecipientCount = 1,
-                    SentAt = DateTime.UtcNow,
-                    Status = msg.Status.ToString(),
-                    LogDetail = JsonSerializer.Serialize(new[] { new { Phone = phone, Sid = msg.Sid } })
-                });
-                await _db.SaveChangesAsync();
-                return code;
-            }
-        }
-
-        // Mock path
-        var log = new WhatsAppLog
-        {
-            TargetAudience = "OTP Simulation",
-            MessageTemplate = $"OTP to {phone}: {code}",
-            RecipientCount = 1,
-            SentAt = DateTime.UtcNow,
-            Status = "Simulated",
-            LogDetail = JsonSerializer.Serialize(new[] { new { Phone = phone, Code = code, Status = "Simulated" } })
-        };
-        _db.WhatsAppLogs.Add(log);
-        await _db.SaveChangesAsync();
-
-        return code;
+        var result = await SendOtpAsync(phone);
+        if (!result.Sent) throw new InvalidOperationException(result.Error ?? "Could not send the verification code.");
+        return result.TestCode ?? string.Empty;
     }
 
     public async Task<bool> VerifyPhoneOtpAsync(string phone, string code)
     {
-        var otp = await _db.PhoneOtps
-            .Where(o => o.PhoneNumber == phone && !o.IsUsed && o.ExpiresAt >= DateTime.UtcNow)
-            .OrderByDescending(o => o.CreatedAt)
-            .FirstOrDefaultAsync();
-
-        if (otp == null) return false;
-        if (otp.Code != code) return false;
-
-        otp.IsUsed = true;
-        await _db.SaveChangesAsync();
-        return true;
+        return (await VerifyOtpAsync(phone, code)).Ok;
     }
 
     // ==========================================
@@ -1271,23 +1257,17 @@ public class ClinicService
         await _db.SaveChangesAsync();
 
         var mode = GetWhatsAppMode();
-        var message = $"{code} is your ProTouch verification code. It expires in 5 minutes. Do not share it with anyone.";
         string status;
-        if (mode == "Twilio")
+        if (mode == "MSG91")
         {
             try
             {
-                var cfg = GetTwilioConfig();
-                var to = ToWhatsAppAddress("+" + canon)!;
-                var from = ToWhatsAppSender(cfg.From);
-                TwilioClient.Init(cfg.Sid, cfg.Token);
-                var msg = await MessageResource.CreateAsync(body: message,
-                    from: new Twilio.Types.PhoneNumber(from), to: new Twilio.Types.PhoneNumber(to));
-                status = msg.Status.ToString();
+                await SendMsg91OtpAsync(canon, code);
+                status = "Accepted";
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Could not send a verification code to {Phone}: {Reason}", MaskPhone(canon), DescribeTwilioError(ex));
+                _logger.LogError(ex, "MSG91 could not send a verification code to {Phone}", MaskPhone(canon));
                 _db.WhatsAppLogs.Add(new WhatsAppLog
                 {
                     TargetAudience = "Verification code",
@@ -1295,22 +1275,22 @@ public class ClinicService
                     RecipientCount = 1,
                     SentAt = now,
                     Status = "Failed",
-                    LogDetail = JsonSerializer.Serialize(new[] { new { Phone = MaskPhone(canon), Status = "Failed", Reason = DescribeTwilioError(ex) } })
+                    LogDetail = JsonSerializer.Serialize(new[] { new { Phone = MaskPhone(canon), Status = "Failed", Reason = ex.Message } })
                 });
                 await _db.SaveChangesAsync();
-                return new OtpSendResult(false, "We could not send the code just now. Please try again in a minute.", 0, null);
+                return new OtpSendResult(false, ex.Message, 0, null);
             }
         }
         else
         {
             status = "Simulated";
-            _logger.LogWarning("WhatsApp is in test mode. The verification code for {Phone} was not sent.", MaskPhone(canon));
+            _logger.LogWarning("Messaging is in test mode. The verification code for {Phone} was not sent.", MaskPhone(canon));
         }
 
         // The log records that a code was sent, never the code itself.
         _db.WhatsAppLogs.Add(new WhatsAppLog
         {
-            TargetAudience = mode == "Twilio" ? "Verification code" : "Verification code (simulated)",
+            TargetAudience = mode == "MSG91" ? "SMS verification code" : "Verification code (simulated)",
             MessageTemplate = $"Verification code sent to {MaskPhone(canon)}",
             RecipientCount = 1,
             SentAt = now,
@@ -1319,7 +1299,7 @@ public class ClinicService
         });
         await _db.SaveChangesAsync();
 
-        return new OtpSendResult(true, null, (int)OtpResendCooldown.TotalSeconds, mode == "Twilio" ? null : code);
+        return new OtpSendResult(true, null, (int)OtpResendCooldown.TotalSeconds, mode == "MSG91" ? null : code);
     }
 
     /// <summary>Checks a code. Five wrong tries lock the number for 15 minutes.</summary>
@@ -1366,45 +1346,17 @@ public class ClinicService
     public async Task SendWhatsAppMessageAsync(string toPhone, string messageText)
     {
         var mode = GetWhatsAppMode();
-        if (mode == "Twilio")
+        if (mode == "MSG91")
         {
-            var cfg = GetTwilioConfig();
-            if (string.IsNullOrEmpty(cfg.Sid) || string.IsNullOrEmpty(cfg.Token))
-                throw new InvalidOperationException("WhatsApp is set to Twilio (live) but the Account SID or Auth token is missing. Add both in Settings, or switch to Test mode.");
+            await SendMsg91WhatsAppBulkAsync(new[] { (toPhone, messageText) });
+            _db.WhatsAppLogs.Add(new WhatsAppLog
             {
-                var toAddress = ToWhatsAppAddress(toPhone)
-                    ?? throw new ArgumentException($"'{toPhone}' is not a valid phone number.", nameof(toPhone));
-                var fromAddress = ToWhatsAppSender(cfg.From);
-
-                MessageResource msg;
-                try
-                {
-                    TwilioClient.Init(cfg.Sid, cfg.Token);
-                    msg = await MessageResource.CreateAsync(
-                        body: messageText,
-                        from: new Twilio.Types.PhoneNumber(fromAddress),
-                        to: new Twilio.Types.PhoneNumber(toAddress)
-                    );
-                }
-                catch (Exception ex) when (ex is Twilio.Exceptions.TwilioException)
-                {
-                    _logger.LogError(ex, "Twilio could not send a WhatsApp message to {Phone}", MaskPhone(NormalisePhone(toPhone)));
-                    throw new InvalidOperationException(DescribeTwilioError(ex), ex);
-                }
-
-                var log = new WhatsAppLog
-                {
-                    TargetAudience = $"Single: {toPhone}",
-                    MessageTemplate = messageText,
-                    RecipientCount = 1,
-                    SentAt = DateTime.UtcNow,
-                    Status = msg.Status.ToString(),
-                    LogDetail = JsonSerializer.Serialize(new[] { new { Phone = toPhone, Sid = msg.Sid } })
-                };
-                _db.WhatsAppLogs.Add(log);
-                await _db.SaveChangesAsync();
-                return;
-            }
+                TargetAudience = $"Single: {toPhone}", MessageTemplate = messageText, RecipientCount = 1,
+                SentAt = DateTime.UtcNow, Status = "Queued with MSG91",
+                LogDetail = JsonSerializer.Serialize(new[] { new { Phone = MaskPhone(NormalisePhone(toPhone)), Status = "Queued" } })
+            });
+            await _db.SaveChangesAsync();
+            return;
         }
 
         // Mock path
@@ -1465,7 +1417,7 @@ public class ClinicService
             {
                 failed++;
                 _logger.LogError(ex, "Failed to send bulk WhatsApp to {Phone}", user.PhoneNumber);
-                dispatchDetails.Add(new { Name = user.FullName, Phone = user.PhoneNumber, Status = "Failed", Reason = ex is InvalidOperationException or ArgumentException ? ex.Message : DescribeTwilioError(ex) });
+                dispatchDetails.Add(new { Name = user.FullName, Phone = user.PhoneNumber, Status = "Failed", Reason = ex.Message });
             }
 
             progress?.Report((sent, failed, total));
