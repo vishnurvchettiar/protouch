@@ -1239,6 +1239,14 @@ public class ClinicService
         var canon = CanonicalPhone(phone);
         if (canon == null) return new OtpSendResult(false, "Enter a valid 10-digit mobile number.", 0, null);
 
+        // OTPs may only go to a known account phone or an active invite's phone. This keeps this
+        // service from becoming a way to send codes to arbitrary numbers supplied by a caller.
+        var hasAccount = await IsPhoneRegisteredAsync(canon);
+        var hasActiveInvitation = await _db.ClientInvitations.AnyAsync(invitation =>
+            invitation.PhoneNumber == canon && invitation.Status == "Pending" && invitation.ExpiresAtUtc > DateTime.UtcNow);
+        if (!hasAccount && !hasActiveInvitation)
+            return new OtpSendResult(false, "This number is not linked to an active client invitation or account.", 0, null);
+
         var now = DateTime.UtcNow;
         var recent = await _db.PhoneOtps.Where(o => o.PhoneNumber == canon && o.CreatedAt >= now.AddHours(-1))
             .OrderByDescending(o => o.CreatedAt).ToListAsync();
