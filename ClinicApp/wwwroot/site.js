@@ -538,6 +538,61 @@ window.initGalleryLightbox = function (dotNetRef) {
     };
 })();
 
+// Live appointment alerts for the admin dashboard and sidebar.
+(function () {
+    var KEY = 'pt-admin-new-bookings';
+    var source = null;
+
+    function applyBadge(count) {
+        var badges = document.querySelectorAll('[data-pt-admin-booking-badge]');
+        badges.forEach(function (badge) {
+            badge.textContent = count > 99 ? '99+' : String(count);
+            badge.hidden = count <= 0;
+        });
+    }
+
+    function readCount() {
+        try { return Math.max(0, parseInt(localStorage.getItem(KEY) || '0', 10) || 0); }
+        catch (_) { return 0; }
+    }
+
+    function clearCount() {
+        try { localStorage.setItem(KEY, '0'); } catch (_) { }
+        applyBadge(0);
+    }
+
+    document.addEventListener('pt-admin-booking', function () {
+        var next = readCount() + 1;
+        try { localStorage.setItem(KEY, String(next)); } catch (_) { }
+        applyBadge(next);
+    });
+    document.addEventListener('click', function (event) {
+        var link = event.target.closest && event.target.closest('a[href*="tab=appointments"], a[href*="tab=bookings"]');
+        if (link) clearCount();
+    });
+    document.addEventListener('DOMContentLoaded', function () { applyBadge(readCount()); });
+    document.addEventListener('enhancedload', function () { applyBadge(readCount()); });
+
+    window.ptAdminNotifications = {
+        start: function (dotnet) {
+            if (source || !window.EventSource) return;
+            source = new EventSource('/admin-notifications');
+            source.onmessage = function (event) {
+                var notification;
+                try { notification = JSON.parse(event.data); } catch (_) { return; }
+                if (!notification || (notification.type !== 'appointment' && notification.type !== 'booking')) return;
+                document.dispatchEvent(new CustomEvent('pt-admin-booking', { detail: notification }));
+                dotnet.invokeMethodAsync('OnAdminNotification', event.data).catch(function () { });
+            };
+        },
+        stop: function () {
+            if (source) source.close();
+            source = null;
+        }
+    };
+    applyBadge(readCount());
+})();
+
 
 
 

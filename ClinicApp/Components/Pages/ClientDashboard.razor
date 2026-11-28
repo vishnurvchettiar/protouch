@@ -153,52 +153,77 @@ else
             </div>
         </div>
     }
+    else if (activeTab == "mealreview")
+    {
+        <div class="pt-ov-head">
+            <div>
+                <h1 class="pt-ov-title">Meal Review</h1>
+                <span class="pt-ov-sub">Share meal photos with your dietician.</span>
+            </div>
+        </div>
+        <div class="pt-split pt-split--client pt-meal-review-layout">
+            <div class="pt-card pt-form">
+                <div class="pt-card-head"><h3>Send a meal photo</h3><span class="pt-ov-pill">Private to your clinic</span></div>
+                <label class="pt-meal-picker" for="meal-review-photo">
+                    @if (!string.IsNullOrWhiteSpace(mealPhotoPreviewUrl))
+                    {
+                        <img src="@mealPhotoPreviewUrl" alt="Selected meal photo preview" />
+                    }
+                    else if (mealPhotoUploading)
+                    {
+                        <span class="pt-meal-picker-spinner" aria-hidden="true"></span>
+                    }
+                    else
+                    {
+                        <svg class="pt-i" aria-hidden="true"><use href="#pt-ico-camera"></use></svg>
+                    }
+                    <strong>@(mealPhotoUploading ? "Uploading photo…" : string.IsNullOrWhiteSpace(mealPhotoPreviewUrl) ? "Add a meal photo" : "Change photo")</strong>
+                    <span>Take a picture or choose one from your photo library.</span>
+                    <InputFile id="meal-review-photo" class="pt-drop-input" OnChange="HandleMealPhotoUpload" accept="image/jpeg,image/png,image/webp" disabled="@mealPhotoUploading" />
+                </label>
+                @if (!string.IsNullOrWhiteSpace(mealPhotoError)) { <div class="clinic-alert clinic-alert-danger" role="alert">@mealPhotoError</div> }
+                <div class="pt-field pt-mt"><label for="meal-review-note">Note for your dietician <span class="pt-muted">(optional)</span></label><InputTextArea id="meal-review-note" @bind-Value="mealReviewNotes" class="pt-input" rows="3" maxlength="1000" placeholder="What did you eat? Add anything you would like your dietician to know." /></div>
+                <button type="button" class="pt-btn pt-btn--pri pt-btn--block pt-mt" @onclick="SendMealPhotoAsync" disabled="@(mealPhotoUploading || mealPhotoSending || string.IsNullOrWhiteSpace(pendingMealPhotoUrl))">
+                    @(mealPhotoSending ? "Sending…" : "Send to dietician")
+                </button>
+                @if (!string.IsNullOrWhiteSpace(mealSendMessage)) { <div class="clinic-alert clinic-alert-info pt-mt" role="status">@mealSendMessage</div> }
+                <p class="pt-muted pt-mt">Sending creates a meal entry for the clinic without changing your weight check-in.</p>
+            </div>
+            <div class="pt-card">
+                <div class="pt-card-head"><h3>Recent meals</h3><span class="pt-ov-pill">@mealSubmissions.Count</span></div>
+                @if (!mealSubmissions.Any())
+                {
+                    <p class="pt-ov-empty">Your sent meal photos will appear here.</p>
+                }
+                else
+                {
+                    <div class="pt-meal-grid">
+                        @foreach (var meal in mealSubmissions.Take(12))
+                        {
+                            <div class="pt-card pt-meal">
+                                <img src="@meal.PhotoUrl" class="pt-meal-photo" alt="Meal photo from @ToIst(meal.SubmittedAtUtc).ToString("dd MMM yyyy")" loading="lazy" />
+                                <div class="pt-meal-body">
+                                    <div class="pt-meal-top"><strong>@ToIst(meal.SubmittedAtUtc).ToString("dd MMM yyyy, h:mm tt")</strong><span>Sent</span></div>
+                                    @if (!string.IsNullOrWhiteSpace(meal.Notes)) { <p class="pt-meal-notes">@meal.Notes</p> }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
     else if (activeTab == "checkin")
     {
         <!-- ═════════ CHECK-IN ═════════ -->
         <div class="pt-ov-head">
             <div>
                 <h1 class="pt-ov-title">Daily check-in</h1>
-                <span class="pt-ov-sub">Weight, measurements and today's meals</span>
+                <span class="pt-ov-sub">Weight and measurements</span>
             </div>
             <span class="pt-ov-status pt-ov-status--@(hasLoggedWeightToday ? "ok" : "wait")">@(hasLoggedWeightToday ? "Logged today" : "Not logged today")</span>
         </div>
-        <div class="pt-seg pt-seg--page" role="group" aria-label="Check-in view">
-            <button type="button" class="@(portalView == "log" ? "on" : "")" @onclick='() => portalView = "log"'>Log entry</button>
-            <button type="button" class="@(portalView == "history" ? "on" : "")" @onclick='() => portalView = "history"'>Photo history</button>
-        </div>
-
-        @if (portalView == "history")
-        {
-            @if (!dailyLogs.Any(l => !string.IsNullOrWhiteSpace(l.MealPhotoUrl)))
-            {
-                <div class="pt-card"><p class="pt-ov-empty">No meal photos uploaded yet.</p></div>
-            }
-            else
-            {
-                <div class="pt-meal-grid">
-                    @foreach (var log in dailyLogs.Where(l => !string.IsNullOrWhiteSpace(l.MealPhotoUrl)).Take(20))
-                    {
-                        <div class="pt-card pt-meal">
-                            <img src="@log.MealPhotoUrl" class="pt-meal-photo" alt="Meal photo from @log.LogDate.ToString("dd MMM yyyy")" loading="lazy" />
-                            <div class="pt-meal-body">
-                                <div class="pt-meal-top"><strong>@log.LogDate.ToString("dd MMM yyyy")</strong><span>@log.Weight.ToString("0.0") kg</span></div>
-                                @if (!string.IsNullOrWhiteSpace(log.DietNotes)) { <p class="pt-meal-notes">@log.DietNotes</p> }
-                                <div class="macro-bar">
-                                    <div class="seg-carbs" style="width: @log.CarbsPercentage%"></div>
-                                    <div class="seg-protein" style="width: @log.ProteinPercentage%"></div>
-                                    <div class="seg-fat" style="width: @log.FatPercentage%"></div>
-                                    <div class="seg-veg" style="width: @log.VegPercentage%"></div>
-                                </div>
-                            </div>
-                        </div>
-                    }
-                </div>
-            }
-        }
-        else
-        {
-            <EditForm Model="logModel" OnValidSubmit="HandleLogSubmission">
+        <EditForm Model="logModel" OnValidSubmit="HandleLogSubmission">
                 <DataAnnotationsValidator />
                 <div class="pt-split pt-split--client">
                     <div class="pt-stack">
@@ -221,17 +246,8 @@ else
                         </div>
 
                         <div class="pt-card pt-form">
-                            <div class="pt-card-head"><h3>Today's meals</h3>@{ var macroTotal = logModel.CarbsPercentage + logModel.ProteinPercentage + logModel.FatPercentage + logModel.VegPercentage; }<span class="pt-ov-status pt-ov-status--@(macroTotal == 100 ? "ok" : "wait")">@macroTotal%</span></div>
-                            <label class="pt-drop" for="ci-photo">
-                                @if (!string.IsNullOrWhiteSpace(mealPhotoPreviewUrl)) { <img src="@mealPhotoPreviewUrl" class="pt-drop-preview" alt="Meal preview" /> }
-                                else if (!string.IsNullOrWhiteSpace(logModel.MealPhotoUrl)) { <img src="@logModel.MealPhotoUrl" class="pt-drop-preview" alt="Uploaded meal" /> }
-                                else { <svg class="pt-i" aria-hidden="true"><use href="#pt-ico-camera"></use></svg> }
-                                <strong>Add a meal photo</strong>
-                                <span>Take a photo or pick one from your gallery.</span>
-                                <InputFile id="ci-photo" class="pt-drop-input" OnChange="HandleMealPhotoUpload" accept="image/*" />
-                            </label>
-                            @if (!string.IsNullOrWhiteSpace(mealPhotoError)) { <div class="clinic-alert clinic-alert-danger" role="alert">@mealPhotoError</div> }
-
+                            <div class="pt-card-head"><h3>Nutrition</h3>@{ var macroTotal = logModel.CarbsPercentage + logModel.ProteinPercentage + logModel.FatPercentage + logModel.VegPercentage; }<span class="pt-ov-status pt-ov-status--@(macroTotal == 100 ? "ok" : "wait")">@macroTotal%</span></div>
+                            <a class="pt-meal-review-link" href="/client-dashboard?tab=mealreview"><span><strong>Share a meal photo</strong><small>Send it separately to your dietician</small></span><span aria-hidden="true">→</span></a>
                             <div class="macro-bar pt-macro-live">
                                 <div class="seg-carbs" style="width: @logModel.CarbsPercentage%"></div>
                                 <div class="seg-protein" style="width: @logModel.ProteinPercentage%"></div>
@@ -280,8 +296,7 @@ else
                         </div>
                     </div>
                 </div>
-            </EditForm>
-        }
+        </EditForm>
     }
     else if (activeTab == "appointments")
     {
@@ -309,6 +324,7 @@ else
                     <EditForm Model="apptModel" OnValidSubmit="HandleAppointmentBooking" class="pt-form">
                         <div class="pt-field"><label for="ap-service">Treatment</label><select id="ap-service" class="pt-input" @bind="apptModel.TreatmentType"><option>Slimming</option><option>Physio</option><option>Consultation</option><option>Wellness</option></select></div>
                         <div class="pt-field"><label for="ap-date">Preferred date</label><InputDate id="ap-date" @bind-Value="apptModel.AppointmentDate" class="pt-input" /></div>
+                        <div class="pt-field"><label for="ap-time">Preferred time slot (IST)</label><select id="ap-time" class="pt-input" @bind="appointmentTimeSlot"><option value="09:00">9:00–10:00 AM</option><option value="10:00">10:00–11:00 AM</option><option value="11:00">11:00 AM–12:00 PM</option><option value="13:00">1:00–2:00 PM</option><option value="14:00">2:00–3:00 PM</option><option value="15:00">3:00–4:00 PM</option><option value="16:00">4:00–5:00 PM</option><option value="17:00">5:00–6:00 PM</option></select></div>
                         <div class="pt-field"><label for="ap-note">Notes</label><InputTextArea id="ap-note" @bind-Value="apptModel.Notes" class="pt-input" rows="2" placeholder="Preferred time or any concern" /></div>
                         <button type="submit" class="pt-btn pt-btn--pri pt-btn--block">Request appointment</button>
                         <span class="pt-muted">The clinic confirms your request on WhatsApp.</span>
@@ -359,6 +375,7 @@ else
                 <h1 class="pt-ov-title">My diet plan</h1>
                 <span class="pt-ov-sub">Set by your dietician</span>
             </div>
+            <a class="pt-btn pt-btn--pri" href="/client-dashboard?tab=mealreview">Share a meal photo</a>
         </div>
         @if (string.IsNullOrWhiteSpace(userProfile.DietPlan) && dietPlanDocument == null)
         {
@@ -472,15 +489,13 @@ else
     private DietPlanDocument? dietPlanDocument;
     private ClientProfile? userProfile;
     private List<DailyLog> dailyLogs = new();
+    private List<MealSubmission> mealSubmissions = new();
     private List<AttendanceRecord> attendanceRecords = new();
     private List<Appointment> appointments = new();
     private List<PaymentNotification> activePaymentAlerts = new();
 
     private double latestWeight;
     private bool hasLoggedWeightToday;
-
-    // Portal view toggle (Task 12.7)
-    private string portalView = "log";
 
     // Macro sum validation (Task 12.3)
     private string macroSumError = "";
@@ -491,6 +506,11 @@ else
 
     // Meal photo preview (Task 12.6)
     private string mealPhotoPreviewUrl = "";
+    private string pendingMealPhotoUrl = "";
+    private string mealReviewNotes = "";
+    private string mealSendMessage = "";
+    private bool mealPhotoUploading;
+    private bool mealPhotoSending;
 
     // Success/error message state variables
     private string logSaveMsg = "";
@@ -502,6 +522,7 @@ else
     // Form inputs models
     private DailyLog logModel = new() { CarbsPercentage = 35, ProteinPercentage = 30, FatPercentage = 15, VegPercentage = 20 };
     private Appointment apptModel = new() { AppointmentDate = DateTime.Today.AddDays(1).AddHours(10), TreatmentType = "Slimming" };
+    private string appointmentTimeSlot = "10:00";
 
     protected override async Task OnInitializedAsync()
     {
@@ -509,6 +530,7 @@ else
         currentUser = null;
         userProfile = null;
         dailyLogs = new();
+        mealSubmissions = new();
         attendanceRecords = new();
         appointments = new();
         activePaymentAlerts = new();
@@ -572,6 +594,7 @@ else
         if (currentUser == null || userProfile == null) return;
 
         dailyLogs = await ClinicService.GetClientDailyLogsAsync(currentUser.Id);
+        mealSubmissions = await ClinicService.GetClientMealSubmissionsAsync(currentUser.Id);
         attendanceRecords = await ClinicService.GetClientAttendanceAsync(currentUser.Id);
         appointments = await ClinicService.GetClientAppointmentsAsync(currentUser.Id);
         
@@ -620,24 +643,62 @@ else
     // Task 12.8: Use hardened FileUploadService (Tasks 6.4, 6.5, 6.6, 19.1-19.3)
     private async Task HandleMealPhotoUpload(InputFileChangeEventArgs e)
     {
-        mealPhotoError = ""; mealPhotoPreviewUrl = "";
-        var file = e.File;
+        mealPhotoError = "";
+        mealSendMessage = "";
+        mealPhotoPreviewUrl = "";
+        pendingMealPhotoUrl = "";
         if (currentUser == null) return;
 
-        // Task 12.6: client-side data URL preview
-        try {
-            using var memStream = new MemoryStream();
-            await file.OpenReadStream(8 * 1024 * 1024).CopyToAsync(memStream);
-            var base64 = Convert.ToBase64String(memStream.ToArray());
-            var mime = file.ContentType ?? "image/jpeg";
-            mealPhotoPreviewUrl = $"data:{mime};base64,{base64}";
-            StateHasChanged();
-        } catch { /* preview failure is non-blocking */ }
+        mealPhotoUploading = true;
+        try
+        {
+            var (path, error) = await FileUploadService.SaveImageAsync(e.File, "meals", currentUser.Id);
+            if (path != null)
+            {
+                pendingMealPhotoUrl = path;
+                mealPhotoPreviewUrl = path;
+            }
+            else
+            {
+                mealPhotoError = error ?? "Choose a JPG, PNG or WebP photo under 8 MB.";
+            }
+        }
+        catch (Exception ex)
+        {
+            mealPhotoError = ex.Message.Contains("HEIC", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("HEIF", StringComparison.OrdinalIgnoreCase)
+                ? "This iPhone photo is in HEIC format. In iPhone Settings, choose Camera → Formats → Most Compatible, then select the photo again."
+                : "Photo upload failed. Please try a JPG, PNG or WebP image under 8 MB.";
+        }
+        finally
+        {
+            mealPhotoUploading = false;
+        }
+    }
 
-        var (path, error) = await FileUploadService.SaveImageAsync(file, "meals", currentUser.Id);
-        if (path != null) { logModel.MealPhotoUrl = path; mealPhotoPreviewUrl = ""; }
-        else { mealPhotoError = error ?? "Photo must be JPG/PNG/WebP and under 8 MB."; }
-        StateHasChanged();
+    private async Task SendMealPhotoAsync()
+    {
+        if (currentUser == null || userProfile == null || string.IsNullOrWhiteSpace(pendingMealPhotoUrl)) return;
+
+        mealPhotoError = "";
+        mealSendMessage = "";
+        mealPhotoSending = true;
+        try
+        {
+            await ClinicService.SubmitMealPhotoAsync(currentUser.Id, pendingMealPhotoUrl, mealReviewNotes);
+            pendingMealPhotoUrl = "";
+            mealPhotoPreviewUrl = "";
+            mealReviewNotes = "";
+            mealSubmissions = await ClinicService.GetClientMealSubmissionsAsync(currentUser.Id);
+            mealSendMessage = "Meal photo sent. Your clinic can now see it in Meal Review.";
+        }
+        catch
+        {
+            mealPhotoError = "The photo could not be sent. Please try again.";
+        }
+        finally
+        {
+            mealPhotoSending = false;
+        }
     }
 
     private async Task HandleProfilePhotoUpload(InputFileChangeEventArgs e)
@@ -768,6 +829,9 @@ else
     {
         if (currentUser == null) return;
 
+        if (!TimeSpan.TryParse(appointmentTimeSlot, out var selectedTime)) selectedTime = new TimeSpan(10, 0, 0);
+        var requestedIst = DateTime.SpecifyKind(apptModel.AppointmentDate.Date.Add(selectedTime), DateTimeKind.Unspecified);
+        apptModel.AppointmentDate = TimeZoneInfo.ConvertTimeToUtc(requestedIst, GetClientIst());
         apptModel.UserId = currentUser.Id;
         apptModel.Status = "Scheduled";
 
@@ -781,6 +845,7 @@ else
             TreatmentType = "Slimming",
             Status = "Scheduled"
         };
+        appointmentTimeSlot = "11:00";
 
         await LoadProfileDataAsync();
         // Bug 11: Show confirmation message
@@ -812,7 +877,7 @@ else
 
     protected override void OnParametersSet()
     {
-        activeTab = TabQuery is "checkin" or "appointments" or "diet" or "history" ? TabQuery : "overview";
+        activeTab = TabQuery is "checkin" or "appointments" or "mealreview" or "diet" or "history" ? TabQuery : "overview";
     }
 
     // Times are stored as UTC. Entities booked in this session can carry Kind=Local, which
