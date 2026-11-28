@@ -65,6 +65,10 @@
                                    aria-current="@(IsNavItemActive(item) ? "page" : null)">
                                     <svg class="pt-i pt-nav-icon" aria-hidden="true"><use href="#pt-ico-@item.Icon"></use></svg>
                                     <span class="pt-nav-label">@item.Label</span>
+                                    @if (item.Label is "Appointments" or "Bookings")
+                                    {
+                                        <span class="pt-nav-badge" data-pt-admin-booking-badge hidden aria-label="New appointment requests">0</span>
+                                    }
                                 </a>
                             </li>
                         }
@@ -177,6 +181,7 @@
             new("/client-dashboard",                      "grid",  "Overview"),
             new("/client-dashboard?tab=checkin",          "check", "Check-In"),
             new("/client-dashboard?tab=appointments",     "cal",   "Appointments"),
+            new("/client-dashboard?tab=mealreview",       "leaf",  "Meal Review"),
             new("/client-dashboard?tab=diet",             "leaf",  "Diet Plan"),
             new("/client-dashboard?tab=history",          "trend", "My History"),
         }),
@@ -187,6 +192,7 @@
         "Overview" => "Home",
         "Check-In" => "Check-in",
         "Appointments" => "Visits",
+        "Meal Review" => "Meals",
         "Diet Plan" => "Diet",
         "My History" => "History",
         _ => label

@@ -1,6 +1,7 @@
 @page "/admin-dashboard"
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Identity
+@implements IAsyncDisposable
 @using ClinicApp.Data
 @using ClinicApp.Services
 @attribute [Authorize(Roles = "Admin")]
@@ -11,8 +12,18 @@
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager NavManager
 @inject ILogger<AdminDashboard> _logger
+@inject IJSRuntime JS
 
 <PageTitle>PROTOUCH | Admin Control Center</PageTitle>
+
+@if (!string.IsNullOrWhiteSpace(bookingNotificationMessage))
+{
+    <div class="pt-live-notice" role="status">
+        <span class="pt-live-notice-dot"></span>
+        <span><strong>@bookingNotificationTitle</strong><small>@bookingNotificationMessage</small></span>
+        <button type="button" aria-label="Dismiss notification" @onclick="() => bookingNotificationMessage = string.Empty">×</button>
+    </div>
+}
 
 <div class="container-fluid py-4 admin-shell">
     <!-- OVERVIEW TAB -->
@@ -408,7 +419,7 @@
         <div class="pt-ov-head">
             <div>
                 <h1 class="pt-ov-title">Meal review</h1>
-                <span class="pt-ov-sub">Photos and notes clients logged with their weight</span>
+                <span class="pt-ov-sub">Meal photos sent directly by clients</span>
             </div>
             <span class="pt-ov-pill">Page @mealPage</span>
         </div>
@@ -419,18 +430,11 @@
                 @foreach (var log in mealLogs)
                 {
                     <div class="pt-card pt-meal">
-                        @if (!string.IsNullOrWhiteSpace(log.MealPhotoUrl)) { <img src="@log.MealPhotoUrl" class="pt-meal-photo" alt="Meal photo from @log.User?.FullName" loading="lazy" /> }
+                        @if (!string.IsNullOrWhiteSpace(log.PhotoUrl)) { <img src="@log.PhotoUrl" class="pt-meal-photo" alt="Meal photo from @log.User?.FullName" loading="lazy" /> }
                         else { <div class="pt-meal-photo pt-meal-photo--empty"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-leaf"></use></svg></div> }
                         <div class="pt-meal-body">
-                            <div class="pt-meal-top"><strong>@log.User?.FullName</strong><span>@log.LogDate.ToString("dd MMM yyyy")</span></div>
-                            @if (!string.IsNullOrWhiteSpace(log.DietNotes)) { <p class="pt-meal-notes">@log.DietNotes</p> }
-                            <div class="macro-bar">
-                                <div class="seg-carbs" style="width: @log.CarbsPercentage%"></div>
-                                <div class="seg-protein" style="width: @log.ProteinPercentage%"></div>
-                                <div class="seg-fat" style="width: @log.FatPercentage%"></div>
-                                <div class="seg-veg" style="width: @log.VegPercentage%"></div>
-                            </div>
-                            <div class="pt-meal-macros">Carbs @log.CarbsPercentage% · Protein @log.ProteinPercentage% · Fat @log.FatPercentage% · Veg @log.VegPercentage%</div>
+                            <div class="pt-meal-top"><strong>@log.User?.FullName</strong><span>@TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(log.SubmittedAtUtc, DateTimeKind.Utc), GetIst()).ToString("dd MMM yyyy, h:mm tt") IST</span></div>
+                            @if (!string.IsNullOrWhiteSpace(log.Notes)) { <p class="pt-meal-notes">@log.Notes</p> }
                             <div class="pt-meal-actions"><button type="button" class="pt-btn pt-btn--sm pt-btn--dng" @onclick="() => DeleteMealLog(log.Id)">Delete</button></div>
                             @if (mealDeleteErrors.ContainsKey(log.Id)) { <div class="clinic-alert clinic-alert-danger" role="alert">@mealDeleteErrors[log.Id]</div> }
                         </div>
@@ -477,11 +481,13 @@
                         <tbody>
                             @foreach (var booking in shownBookings)
                             {
+                                var preferredIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(booking.PreferredDate, DateTimeKind.Utc), GetIst());
+                                var submittedIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(booking.SubmittedAt, DateTimeKind.Utc), GetIst());
                                 var waLink = string.IsNullOrWhiteSpace(booking.PhoneNumber) ? "" : ClinicService.BuildWhatsAppLink(booking.PhoneNumber, $"Hello {booking.FullName}, this is ProTouch Physio - Slimming Clinic regarding your booking for {booking.ServiceType}.");
                                 <tr>
-                                    <td><strong>@booking.FullName</strong><small>@booking.PhoneNumber · sent @booking.SubmittedAt.ToLocalTime().ToString("dd MMM, hh:mm tt")</small></td>
+                                    <td><strong>@booking.FullName</strong><small>@booking.PhoneNumber · sent @submittedIst.ToString("dd MMM, hh:mm tt")</small></td>
                                     <td>@booking.ServiceType</td>
-                                    <td class="pt-nowrap">@booking.PreferredDate.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                                    <td class="pt-nowrap">@preferredIst.ToString("dd MMM yyyy, hh:mm tt") IST</td>
                                     <td class="pt-notes-cell">@booking.Notes</td>
                                     <td><span class="pt-ov-status pt-ov-status--@(booking.Status == "Pending" ? "wait" : booking.Status == "Confirmed" ? "ok" : "bad")">@booking.Status</span></td>
                                     <td>
@@ -989,7 +995,7 @@
     private List<AttendanceRecord> attendanceLogs = new();
     private List<WhatsAppLog> whatsappLogs = new();
     private List<Appointment> allAppointments = new();
-    private List<DailyLog> mealLogs = new();
+    private List<MealSubmission> mealLogs = new();
     private List<BookingRequest> allBookings = new();
     private ClientProfile? selectedClient;
     private List<DailyLog> selectedClientLogs = new();
@@ -997,6 +1003,9 @@
     private List<Appointment> selectedClientAppts = new();
     private List<PaymentNotification> selectedClientPayments = new();
     private string activeTab = "overview", searchQuery = "", selectedRole = "Client";
+    private string bookingNotificationMessage = string.Empty;
+    private string bookingNotificationTitle = "New appointment request";
+    private DotNetObjectReference<AdminDashboard>? adminNotificationReference;
     private int todayAttendanceCount, pendingInvoicesCount, pendingBookingsCount;
     private int mealPage = 1;
 
@@ -1091,6 +1100,44 @@
         await LoadSettingsAsync();
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        adminNotificationReference = DotNetObjectReference.Create(this);
+        try { await JS.InvokeVoidAsync("ptAdminNotifications.start", adminNotificationReference); }
+        catch (JSException ex) { _logger.LogDebug(ex, "Admin live notifications are unavailable in this browser session."); }
+    }
+
+    [JSInvokable]
+    public async Task OnAdminNotification(string payload)
+    {
+        var notification = System.Text.Json.JsonSerializer.Deserialize<AdminNotification>(payload,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        if (notification == null || notification.Type is not ("appointment" or "booking")) return;
+
+        allBookings = await ClinicService.GetAllBookingRequestsAsync();
+        allAppointments = await ClinicService.GetAllAppointmentsAsync();
+        pendingBookingsCount = allBookings.Count(booking => booking.Status == "Pending");
+        var ist = GetIst();
+        var istToday = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, ist).Date;
+        todayAppointments = allAppointments
+            .Where(appointment => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(appointment.AppointmentDate, DateTimeKind.Utc), ist).Date == istToday)
+            .OrderBy(appointment => appointment.AppointmentDate)
+            .ToList();
+        recentActivity = BuildActivityItems();
+        bookingNotificationTitle = notification.Title;
+        bookingNotificationMessage = notification.Message;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("ptAdminNotifications.stop"); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        adminNotificationReference?.Dispose();
+    }
+
     private async Task LoadAdminDataAsync()
     {
         errorMessage = null;
@@ -1145,7 +1192,7 @@
 
     private async Task SwitchToMealReview() { activeTab = "mealreview"; mealPage = 1; await LoadMealLogs(); }
     private async Task SwitchToBookings() { activeTab = "bookings"; allBookings = await ClinicService.GetAllBookingRequestsAsync(); }
-    private async Task LoadMealLogs() { mealLogs = await ClinicService.GetAllMealLogsAsync(mealPage); StateHasChanged(); }
+    private async Task LoadMealLogs() { mealLogs = await ClinicService.GetAllMealSubmissionsAsync(mealPage); StateHasChanged(); }
 
     // ── Task 12: Feedback tab ─────────────────────────────────
     private List<SiteFeedback> _feedbackList      = new();
@@ -1479,7 +1526,7 @@
     private async Task DeleteMealLog(int id)
     {
         mealDeleteErrors.Remove(id);
-        try { await ClinicService.DeleteDailyLogAsync(id); await LoadMealLogs(); }
+        try { await ClinicService.DeleteMealSubmissionAsync(id); await LoadMealLogs(); }
         catch (Exception ex) { mealDeleteErrors[id] = ex.Message; StateHasChanged(); }
     }
 
@@ -1669,7 +1716,7 @@
             .Take(8)
             .Select(b => new ActivityItem(
                 $"Booking: {b.FullName} ({b.ServiceType})",
-                b.PreferredDate.ToString("dd MMM yyyy"),
+                TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(b.PreferredDate, DateTimeKind.Utc), GetIst()).ToString("dd MMM yyyy, h:mm tt"),
                 b.SubmittedAt,
                 "booking"));
 
