@@ -105,6 +105,36 @@ public class DailyLog
     public DateTime LoggedAt { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>A client account invitation that is activated only after phone OTP verification.</summary>
+public class ClientInvitation
+{
+    [Key]
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    [Required, MaxLength(100)]
+    public string FullName { get; set; } = string.Empty;
+
+    [Required, EmailAddress, MaxLength(256)]
+    public string Email { get; set; } = string.Empty;
+
+    [Required, MaxLength(20)]
+    public string PhoneNumber { get; set; } = string.Empty;
+
+    public double StartWeight { get; set; }
+    public double TargetWeight { get; set; }
+    public double Height { get; set; }
+
+    [MaxLength(1000)]
+    public string DoctorNotes { get; set; } = string.Empty;
+
+    [Required, MaxLength(20)]
+    public string Status { get; set; } = "Pending";
+
+    public DateTime InvitedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime ExpiresAtUtc { get; set; } = DateTime.UtcNow.AddDays(7);
+    public DateTime? AcceptedAtUtc { get; set; }
+}
+
 /// <summary>A meal photo a client explicitly sent for the clinic to review.</summary>
 public class MealSubmission
 {

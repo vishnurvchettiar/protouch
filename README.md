@@ -8,12 +8,11 @@ ASP.NET Core 9 / Blazor Server clinic management portal.
 - Real profile-photo upload and meal-photo upload to `wwwroot/uploads`.
 - Daily check-in focused on weight, meal photo and diet/activity notes. Calorie/macro UI has been removed.
 - Admin client directory, client inspector, visit check-in/out and billing.
-- Admin **Add User** flow that creates a Client Identity account, Client role and profile in one step.
-- Temporary credentials are shown once after client creation and can be sent through a prefilled WhatsApp message.
+- Invite-only client onboarding. Clients activate from a time-limited invitation after verifying their mobile number and choosing a password.
 - WhatsApp-first communication center with audience filters and prefilled `wa.me` links for each recipient.
 - Fee reminder, diet reminder and appointment reminder templates.
 - WhatsApp activity log. Manual mode does not silently send messages; each message is opened in WhatsApp for the clinic operator to review/send.
-- Existing Twilio integration is retained for deployments that want an API gateway.
+- MSG91 integration for SMS OTPs and approved-template WhatsApp campaigns.
 - `ProTouch.sln` is included.
 
 ## Public site design
@@ -50,15 +49,18 @@ Change all demo passwords before production use.
 
 ## WhatsApp setup
 
-Edit `ClinicApp/appsettings.json` and replace:
+Set these values in the Admin dashboard's **Settings → MSG91 messaging** section (or as environment configuration):
 
-`WhatsApp:ClinicNumber`
+- `MSG91:AuthKey`
+- `MSG91:OtpTemplateId` — an approved SMS template containing `##OTP##`
+- `MSG91:WhatsAppIntegratedNumber` — your connected WhatsApp Business number with country code
+- `MSG91:WhatsAppTemplateName`
+- `MSG91:WhatsAppTemplateLanguage` (usually `en`)
+- `WhatsApp:ClinicNumber` — destination for the test message
 
-with the clinic's real WhatsApp number in international format, for example `+919876543210`.
+Choose **MSG91 (live)** and save. Keep the mode on **Test (simulated)** until the MSG91 settings and approved templates are ready.
 
-The admin WhatsApp center uses the recipient's phone number and opens a prefilled message using `https://wa.me/...`.
-
-For unattended/API-based delivery, configure the existing Twilio settings and set `WhatsApp:Mode` to `Twilio`.
+The OTP endpoint sends SMS through MSG91. The admin WhatsApp center sends approved MSG91 templates in batches of up to 100 recipients; configure the WhatsApp template with a single body variable for the personalized campaign message. WhatsApp template approval and an integrated WhatsApp Business number are required by MSG91 before live delivery.
 
 ## Run
 
