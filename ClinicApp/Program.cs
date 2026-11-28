@@ -146,6 +146,7 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services.AddScoped<ClinicApp.Services.ClinicService>();
 builder.Services.AddScoped<ClinicApp.Services.FileUploadService>();
 builder.Services.AddScoped<ClinicApp.Services.DietPlanDocumentService>();
+builder.Services.AddSingleton<ClinicApp.Services.AdminNotificationService>();
 builder.Services.AddHostedService<ClinicApp.Services.AppointmentReminderService>();
 
 // Task 14.3: Rate limiter for /book - 5 requests per IP per 60-minute window
@@ -350,6 +351,34 @@ app.MapGet("/uploads/{folder}/{name}", async (string folder, string name, Claims
     http.Response.Headers["Cache-Control"] = "private, max-age=300";
     return Results.File(file.Data, file.ContentType);
 }).RequireAuthorization();
+
+// Admins receive new booking requests without reloading the dashboard.
+app.MapGet("/admin-notifications", async (HttpContext context, ClinicApp.Services.AdminNotificationService notifications) =>
+{
+    context.Response.ContentType = "text/event-stream";
+    context.Response.Headers["Cache-Control"] = "no-cache, no-transform";
+    context.Response.Headers["X-Accel-Buffering"] = "no";
+    await context.Response.WriteAsync(": connected\n\n", context.RequestAborted);
+    await context.Response.Body.FlushAsync(context.RequestAborted);
+    await using var stream = notifications.Subscribe(context.RequestAborted).GetAsyncEnumerator(context.RequestAborted);
+    var next = stream.MoveNextAsync().AsTask();
+    while (!context.RequestAborted.IsCancellationRequested)
+    {
+        var heartbeat = Task.Delay(TimeSpan.FromSeconds(20), context.RequestAborted);
+        if (await Task.WhenAny(next, heartbeat) == heartbeat)
+        {
+            await context.Response.WriteAsync(": keep-alive\n\n", context.RequestAborted);
+            await context.Response.Body.FlushAsync(context.RequestAborted);
+            continue;
+        }
+        if (!await next) break;
+        var notification = stream.Current;
+        var json = System.Text.Json.JsonSerializer.Serialize(notification, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        await context.Response.WriteAsync($"data: {json}\n\n", context.RequestAborted);
+        await context.Response.Body.FlushAsync(context.RequestAborted);
+        next = stream.MoveNextAsync().AsTask();
+    }
+}).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles = "Admin" });
 
 // Health endpoint — lets Render know the app is alive (avoids cold-start sleep)
 app.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow }));

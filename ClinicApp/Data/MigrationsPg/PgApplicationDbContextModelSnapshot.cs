@@ -419,6 +419,38 @@ namespace ClinicApp.Data.MigrationsPg
                     b.ToTable("DietPlanDocuments");
                 });
 
+            modelBuilder.Entity("ClinicApp.Data.MealSubmission", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("PhotoUrl")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("SubmittedAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "SubmittedAtUtc");
+
+                    b.ToTable("MealSubmissions");
+                });
+
             modelBuilder.Entity("ClinicApp.Data.PaymentNotification", b =>
                 {
                     b.Property<int>("Id")

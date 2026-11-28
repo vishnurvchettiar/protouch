@@ -135,6 +135,28 @@ public class ClientInvitation
     public DateTime? AcceptedAtUtc { get; set; }
 }
 
+/// <summary>A meal photo a client explicitly sent for the clinic to review.</summary>
+public class MealSubmission
+{
+    [Key]
+    public int Id { get; set; }
+
+    [Required]
+    public string UserId { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(300)]
+    public string PhotoUrl { get; set; } = string.Empty;
+
+    [MaxLength(1000)]
+    public string Notes { get; set; } = string.Empty;
+
+    public DateTime SubmittedAtUtc { get; set; } = DateTime.UtcNow;
+
+    [NotMapped]
+    public ApplicationUser? User { get; set; }
+}
+
 public class AttendanceRecord
 {
     [Key]

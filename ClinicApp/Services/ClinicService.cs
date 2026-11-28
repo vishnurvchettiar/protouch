@@ -32,6 +32,7 @@ public class ClinicService
     private readonly IConfiguration _config;
     private readonly IFileStorage? _fileStorage;
     private readonly ILogger<ClinicService> _logger;
+    private readonly AdminNotificationService? _adminNotifications;
 
     // ==========================================
     // Task 2.1: IST timezone helper (cross-platform)
@@ -43,12 +44,13 @@ public class ClinicService
         catch { return TimeZoneInfo.FindSystemTimeZoneById("India Standard Time"); }
     }
 
-    public ClinicService(ApplicationDbContext db, IConfiguration config, ILogger<ClinicService> logger, IFileStorage? fileStorage = null)
+    public ClinicService(ApplicationDbContext db, IConfiguration config, ILogger<ClinicService> logger, IFileStorage? fileStorage = null, AdminNotificationService? adminNotifications = null)
     {
         _db = db;
         _config = config;
         _logger = logger;
         _fileStorage = fileStorage;
+        _adminNotifications = adminNotifications;
     }
 
     // New: read runtime setting from DB; fallback to configuration
@@ -478,6 +480,46 @@ public class ClinicService
         return filtered;
     }
 
+    public async Task SubmitMealPhotoAsync(string userId, string photoUrl, string? notes)
+    {
+        var cleanNotes = notes?.Trim() ?? string.Empty;
+        _db.MealSubmissions.Add(new MealSubmission
+        {
+            UserId = userId,
+            PhotoUrl = photoUrl,
+            Notes = cleanNotes.Length <= 1000 ? cleanNotes : cleanNotes[..1000],
+            SubmittedAtUtc = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task<List<MealSubmission>> GetClientMealSubmissionsAsync(string userId) =>
+        await _db.MealSubmissions
+            .Where(meal => meal.UserId == userId)
+            .OrderByDescending(meal => meal.SubmittedAtUtc)
+            .Take(30)
+            .ToListAsync();
+
+    public async Task<List<MealSubmission>> GetAllMealSubmissionsAsync(int page = 1, int pageSize = 20)
+    {
+        var meals = await _db.MealSubmissions
+            .OrderByDescending(meal => meal.SubmittedAtUtc)
+            .Skip(Math.Max(0, page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+        var users = await LoadUsersAsync(meals.Select(meal => meal.UserId));
+        foreach (var meal in meals) meal.User = users.GetValueOrDefault(meal.UserId);
+        return meals;
+    }
+
+    public async Task DeleteMealSubmissionAsync(int id)
+    {
+        var meal = await _db.MealSubmissions.FindAsync(id);
+        if (meal == null) throw new KeyNotFoundException($"Meal submission {id} was not found.");
+        _db.MealSubmissions.Remove(meal);
+        await _db.SaveChangesAsync();
+    }
+
     // ==========================================
     // Task 2.4: DeleteDailyLogAsync (Req 5.3)
     // ==========================================
@@ -616,6 +658,16 @@ public class ClinicService
     {
         _db.Appointments.Add(appointment);
         await _db.SaveChangesAsync();
+        if (_adminNotifications != null)
+        {
+            var client = await _db.Users.FindAsync(appointment.UserId);
+            var clientName = client?.FullName ?? client?.UserName ?? "A client";
+            var appointmentTime = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(appointment.AppointmentDate, DateTimeKind.Utc), IST);
+            await _adminNotifications.PublishAsync(new AdminNotification(
+                "appointment", "New appointment request",
+                $"{clientName} requested {appointment.TreatmentType} for {appointmentTime:ddd, d MMM · h:mm tt}.",
+                DateTime.UtcNow));
+        }
     }
 
     public async Task UpdateAppointmentStatusAsync(int id, string status)
@@ -740,6 +792,15 @@ public class ClinicService
 
         _db.BookingRequests.Add(request);
         await _db.SaveChangesAsync();
+
+        if (_adminNotifications != null)
+        {
+            var preferredIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(request.PreferredDate, DateTimeKind.Utc), IST);
+            await _adminNotifications.PublishAsync(new AdminNotification(
+                "booking", "New booking request",
+                $"{request.FullName} requested {request.ServiceType} for {preferredIst:ddd, d MMM · h:mm tt}.",
+                DateTime.UtcNow));
+        }
 
         // Notify clinic via WhatsApp with retry logic (up to 3 attempts, 20s interval)
         var clinicNumber = _config["WhatsApp:ClinicNumber"] ?? string.Empty;
