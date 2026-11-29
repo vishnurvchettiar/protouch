@@ -1087,10 +1087,9 @@
         clients = new(); attendanceLogs = new(); whatsappLogs = new();
         selectedClient = null; selectedClientLogs = new(); selectedClientVisits = new();
         selectedClientPayments = new(); selectedClientAppts = new();
-        // Default to overview tab; query string can override
-        var uri = new Uri(NavManager.Uri);
-        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
-        activeTab = query.TryGetValue("tab", out var tab) ? tab.ToString() : "overview";
+        // Start on overview. OnParametersSetAsync applies a requested query tab after
+        // initialization so its tab-specific data loader always runs on direct links.
+        activeTab = "overview";
 
         await LoadAdminDataAsync();
         await LoadSettingsAsync();
@@ -1129,6 +1128,8 @@
     public async ValueTask DisposeAsync()
     {
         try { await JS.InvokeVoidAsync("ptAdminNotifications.stop"); }
+        // A prerendered instance is disposed before JavaScript interop is available.
+        catch (InvalidOperationException) { }
         catch (JSDisconnectedException) { }
         catch (JSException) { }
         adminNotificationReference?.Dispose();

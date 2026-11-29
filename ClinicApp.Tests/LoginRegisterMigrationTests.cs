@@ -51,10 +51,12 @@ public class LoginRegisterMigrationTests
     }
 
     [Fact]
-    public void Register_Contains_FormNameRegister()
+    public void Register_RequiresAClinicInvitation()
     {
         var content = File.ReadAllText(RegisterPath);
-        Assert.Contains("FormName=\"register\"", content);
+        Assert.Contains("Invitation required", content);
+        Assert.Contains("/Account/ActivateInvitation", content);
+        Assert.DoesNotContain("<EditForm", content);
     }
 
     // Req 4.4 / 4.5 — Login.razor references the canonical logo exactly twice (shell/form-panel
