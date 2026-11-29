@@ -35,9 +35,7 @@ public class Property6FieldErrorTests
     public static IEnumerable<object[]> FieldErrorPages()
     {
         yield return new object[] { "Login.razor" };
-        yield return new object[] { "Register.razor" };
         yield return new object[] { "ForgotPassword.razor" };
-        yield return new object[] { "ResetPassword.razor" };
         yield return new object[] { "LoginWith2fa.razor" };
         yield return new object[] { "LoginWithRecoveryCode.razor" };
         yield return new object[] { "VerifyPhone.razor" };

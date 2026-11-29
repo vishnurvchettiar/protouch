@@ -360,23 +360,42 @@ app.MapGet("/admin-notifications", async (HttpContext context, ClinicApp.Service
     context.Response.Headers["X-Accel-Buffering"] = "no";
     await context.Response.WriteAsync(": connected\n\n", context.RequestAborted);
     await context.Response.Body.FlushAsync(context.RequestAborted);
-    await using var stream = notifications.Subscribe(context.RequestAborted).GetAsyncEnumerator(context.RequestAborted);
-    var next = stream.MoveNextAsync().AsTask();
-    while (!context.RequestAborted.IsCancellationRequested)
+    var stream = notifications.Subscribe(context.RequestAborted).GetAsyncEnumerator(context.RequestAborted);
+    Task<bool>? next = null;
+    try
     {
-        var heartbeat = Task.Delay(TimeSpan.FromSeconds(20), context.RequestAborted);
-        if (await Task.WhenAny(next, heartbeat) == heartbeat)
-        {
-            await context.Response.WriteAsync(": keep-alive\n\n", context.RequestAborted);
-            await context.Response.Body.FlushAsync(context.RequestAborted);
-            continue;
-        }
-        if (!await next) break;
-        var notification = stream.Current;
-        var json = System.Text.Json.JsonSerializer.Serialize(notification, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
-        await context.Response.WriteAsync($"data: {json}\n\n", context.RequestAborted);
-        await context.Response.Body.FlushAsync(context.RequestAborted);
         next = stream.MoveNextAsync().AsTask();
+        while (!context.RequestAborted.IsCancellationRequested)
+        {
+            var heartbeat = Task.Delay(TimeSpan.FromSeconds(20), context.RequestAborted);
+            if (await Task.WhenAny(next, heartbeat) == heartbeat)
+            {
+                if (context.RequestAborted.IsCancellationRequested) break;
+                await context.Response.WriteAsync(": keep-alive\n\n", context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
+                continue;
+            }
+            if (!await next) break;
+            var notification = stream.Current;
+            var json = System.Text.Json.JsonSerializer.Serialize(notification, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            await context.Response.WriteAsync($"data: {json}\n\n", context.RequestAborted);
+            await context.Response.Body.FlushAsync(context.RequestAborted);
+            next = stream.MoveNextAsync().AsTask();
+        }
+    }
+    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+    {
+        // A browser closing its EventSource cancels this request normally.
+    }
+    finally
+    {
+        // Finish a pending read before disposing its async iterator.
+        if (next is { IsCompleted: false })
+        {
+            try { await next; }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
+        }
+        await stream.DisposeAsync();
     }
 }).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles = "Admin" });
 

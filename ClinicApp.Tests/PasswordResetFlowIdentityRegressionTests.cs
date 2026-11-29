@@ -31,7 +31,6 @@ public class PasswordResetFlowIdentityRegressionTests
     public static IEnumerable<object[]> PagesWithExpectedFormName()
     {
         yield return new object[] { ForgotPasswordPath, "forgot-password" };
-        yield return new object[] { ResetPasswordPath, "reset-password" };
         yield return new object[] { ResendEmailConfirmationPath, "resend-email-confirmation" };
     }
 
@@ -53,15 +52,16 @@ public class PasswordResetFlowIdentityRegressionTests
         Assert.Contains($"FormName=\"{expectedFormName}\"", content);
     }
 
-    // Requirement 5.2, 5.7 — ResetPassword.razor preserves ResetPasswordAsync call and redirect targets
+    // Legacy reset links must route through phone OTP rather than accept a direct password change.
     [Fact]
-    public void ResetPassword_PreservesIdentityBehavior()
+    public void ResetPassword_RoutesToPhoneOtpRecovery()
     {
         var content = File.ReadAllText(ResetPasswordPath);
 
-        Assert.Contains("UserManager.ResetPasswordAsync", content);
-        Assert.Contains("Account/InvalidPasswordReset", content);
-        Assert.Contains("Account/ResetPasswordConfirmation", content);
+        Assert.Contains("Phone verification required", content);
+        Assert.Contains("href=\"/Account/ForgotPassword\"", content);
+        Assert.DoesNotContain("<EditForm", content);
+        Assert.DoesNotContain("ResetPasswordAsync", content);
     }
 
     // Requirement 5.2, 5.7 — ForgotPassword.razor preserves token generation call and redirect target
@@ -71,6 +71,9 @@ public class PasswordResetFlowIdentityRegressionTests
         var content = File.ReadAllText(ForgotPasswordPath);
 
         Assert.Contains("GeneratePasswordResetTokenAsync", content);
+        Assert.Contains("SendOtpAsync", content);
+        Assert.Contains("VerifyOtpAsync", content);
+        Assert.Contains("ResetPasswordAsync", content);
         Assert.Contains("Account/ForgotPasswordConfirmation", content);
     }
 
