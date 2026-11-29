@@ -116,10 +116,10 @@ html.px-js .px .zh .frame img{will-change:transform}
 .px .cc span{color:var(--mute2);font-weight:600}
 @media(max-width:760px){.px .circ{grid-template-columns:1fr 1fr}}
 .px .sc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 90px);display:grid;grid-template-columns:1fr 1fr;border-radius:34px;overflow:hidden;min-height:min(520px,70vh);margin-bottom:34px;border:1px solid var(--line);transform-origin:center top}
-.px .sc:nth-child(1){background:var(--t2)}
-.px .sc:nth-child(2){background:#124a43;top:calc(env(safe-area-inset-top,0px) + 106px)}
-.px .sc:nth-child(3){background:#165a52;top:calc(env(safe-area-inset-top,0px) + 122px)}
-.px .sc:nth-child(4){background:#1a6a60;top:calc(env(safe-area-inset-top,0px) + 138px)}
+.px .sc:nth-child(1){background:var(--t2);z-index:1}
+.px .sc:nth-child(2){background:#124a43;top:calc(env(safe-area-inset-top,0px) + 90px);z-index:2}
+.px .sc:nth-child(3){background:#165a52;top:calc(env(safe-area-inset-top,0px) + 90px);z-index:3}
+.px .sc:nth-child(4){background:#1a6a60;top:calc(env(safe-area-inset-top,0px) + 90px);z-index:4}
 .px .sc .tx{padding:clamp(24px,4vw,56px);display:flex;flex-direction:column;gap:14px}
 .px .sc .no{font-family:var(--f-d);font-size:70px;line-height:1;color:transparent;-webkit-text-stroke:1px var(--gold)}
 .px .sc h3{font-family:var(--f-d);font-weight:300;font-size:clamp(32px,4vw,58px);line-height:1}
