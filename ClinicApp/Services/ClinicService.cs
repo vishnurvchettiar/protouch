@@ -106,8 +106,14 @@ public class ClinicService
 
     private static string Msg91InternationalPhone(string? raw)
     {
-        var canonical = CanonicalPhone(raw);
-        return canonical == null ? throw new ArgumentException("Enter a valid mobile number with country code.", nameof(raw)) : canonical;
+        var number = new string((raw ?? string.Empty).Where(c => c is >= '0' and <= '9').ToArray());
+        if (number.StartsWith("00", StringComparison.Ordinal)) number = number[2..];
+        // ProTouch client numbers are Indian local numbers; MSG91's integrated WhatsApp
+        // sender can be international, so preserve its country code in E.164 digits.
+        if (number.Length == 10) number = "91" + number;
+        if (number.Length is < 8 or > 15 || number[0] == '0')
+            throw new ArgumentException("Enter a valid mobile number with country code.", nameof(raw));
+        return number;
     }
 
     private async Task SendMsg91OtpAsync(string mobile, string otp)
