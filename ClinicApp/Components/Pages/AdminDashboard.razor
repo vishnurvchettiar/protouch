@@ -727,7 +727,7 @@
                     <small class="pt-muted">Test mode records messages without sending. MSG91 sends SMS OTPs and approved WhatsApp templates.</small>
                 </div>
                 <div class="pt-grid2">
-                    <div class="pt-field"><label for="s-authkey">MSG91 Auth Key</label><input id="s-authkey" class="pt-input" type="password" autocomplete="off" @bind="settingsAuthKey" placeholder="MSG91 Auth Key" /></div>
+                    <div class="pt-field"><label for="s-authkey">MSG91 Auth Key</label><input id="s-authkey" class="pt-input" type="password" autocomplete="new-password" @bind="settingsAuthKey" placeholder="@(settingsAuthKeyConfigured ? "Saved — enter a new key to replace" : "Paste your MSG91 Auth Key")" /><small class="pt-muted">@(settingsAuthKeyConfigured ? "A key is configured. It is never shown here; leave blank to keep it." : "Required to send SMS OTPs and WhatsApp messages.")</small></div>
                     <div class="pt-field"><label for="s-otp-template">SMS OTP template ID</label><input id="s-otp-template" class="pt-input" @bind="settingsOtpTemplateId" placeholder="Approved MSG91 SMS OTP template ID" /></div>
                     <div class="pt-field"><label for="s-wa-number">Integrated WhatsApp number</label><input id="s-wa-number" class="pt-input" @bind="settingsWhatsAppNumber" placeholder="91XXXXXXXXXX" /></div>
                     <div class="pt-field"><label for="s-wa-template">Approved WhatsApp template name</label><input id="s-wa-template" class="pt-input" @bind="settingsWhatsAppTemplate" placeholder="protouch_campaign" /></div>
@@ -1074,7 +1074,7 @@
     private string settingsMode = "Mock";
     private string settingsAuthKey = "", settingsOtpTemplateId = "", settingsWhatsAppNumber = "", settingsWhatsAppTemplate = "", settingsWhatsAppLanguage = "en", settingsClinicNum = "";
     private string settingsSaveMsg = "", settingsTestMsg = "";
-    private bool settingsSaveSuccess, settingsTestSuccess;
+    private bool settingsSaveSuccess, settingsTestSuccess, settingsAuthKeyConfigured;
 
     private IEnumerable<ClientProfile> FilteredClients => clients
         .Where(c => clientStatusFilter == "all" || (clientStatusFilter == "active" ? c.IsActive : !c.IsActive))
@@ -1446,7 +1446,8 @@
     private async Task LoadSettingsAsync()
     {
         settingsMode = (await ClinicService.GetSettingAsync("WhatsApp:Mode")) == "MSG91" ? "MSG91" : "Mock";
-        settingsAuthKey = await ClinicService.GetSettingAsync("MSG91:AuthKey") ?? "";
+        settingsAuthKey = "";
+        settingsAuthKeyConfigured = ClinicService.HasMsg91AuthKey();
         settingsOtpTemplateId = await ClinicService.GetSettingAsync("MSG91:OtpTemplateId") ?? "";
         settingsWhatsAppNumber = await ClinicService.GetSettingAsync("MSG91:WhatsAppIntegratedNumber") ?? "";
         settingsWhatsAppTemplate = await ClinicService.GetSettingAsync("MSG91:WhatsAppTemplateName") ?? "";
@@ -1460,24 +1461,45 @@
     private async Task SaveSettingsAsync()
     {
         settingsSaveMsg = "";
+        if (settingsBulkDelay < 100 || settingsBulkDelay > 60000)
+        {
+            settingsSaveMsg = "The pause between messages must be between 100 and 60,000 ms.";
+            settingsSaveSuccess = false;
+            StateHasChanged();
+            return;
+        }
+        if (settingsMode == "MSG91")
+        {
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(settingsAuthKey) && !settingsAuthKeyConfigured) missing.Add("Auth Key");
+            if (string.IsNullOrWhiteSpace(settingsOtpTemplateId)) missing.Add("SMS OTP template ID");
+            if (string.IsNullOrWhiteSpace(settingsWhatsAppNumber)) missing.Add("integrated WhatsApp number");
+            if (string.IsNullOrWhiteSpace(settingsWhatsAppTemplate)) missing.Add("WhatsApp template name");
+            if (string.IsNullOrWhiteSpace(settingsClinicNum)) missing.Add("clinic test number");
+            if (missing.Count > 0)
+            {
+                settingsSaveMsg = "Complete these MSG91 settings before enabling live mode: " + string.Join(", ", missing) + ".";
+                settingsSaveSuccess = false;
+                StateHasChanged();
+                return;
+            }
+        }
         try
         {
-            await ClinicService.SetSettingAsync("WhatsApp:Mode", settingsMode);
-            await ClinicService.SetSettingAsync("MSG91:AuthKey", settingsAuthKey);
+            if (!string.IsNullOrWhiteSpace(settingsAuthKey))
+            {
+                await ClinicService.SetSettingAsync("MSG91:AuthKey", settingsAuthKey.Trim());
+                settingsAuthKey = "";
+                settingsAuthKeyConfigured = true;
+            }
             await ClinicService.SetSettingAsync("MSG91:OtpTemplateId", settingsOtpTemplateId);
             await ClinicService.SetSettingAsync("MSG91:WhatsAppIntegratedNumber", settingsWhatsAppNumber);
             await ClinicService.SetSettingAsync("MSG91:WhatsAppTemplateName", settingsWhatsAppTemplate);
             await ClinicService.SetSettingAsync("MSG91:WhatsAppTemplateLanguage", settingsWhatsAppLanguage);
             await ClinicService.SetSettingAsync("WhatsApp:ClinicNumber", settingsClinicNum);
-            if (settingsBulkDelay < 100 || settingsBulkDelay > 60000)
-            {
-                settingsSaveMsg = "The pause between messages must be between 100 and 60,000 ms.";
-                settingsSaveSuccess = false;
-                StateHasChanged();
-                return;
-            }
             await ClinicService.SetSettingAsync("WhatsApp:BulkDelayMs", settingsBulkDelay.ToString());
             await ClinicService.SetSettingAsync("WhatsApp:OptOutFooter", settingsOptOut ?? "");
+            await ClinicService.SetSettingAsync("WhatsApp:Mode", settingsMode);
             settingsSaveMsg = "Settings saved successfully.";
             settingsSaveSuccess = true;
         }
@@ -1493,6 +1515,14 @@
     private async Task TestMsg91ConnectionAsync()
     {
         settingsTestMsg = "";
+        await SaveSettingsAsync();
+        if (!settingsSaveSuccess)
+        {
+            settingsTestMsg = settingsSaveMsg;
+            settingsTestSuccess = false;
+            StateHasChanged();
+            return;
+        }
         try
         {
             if (string.IsNullOrWhiteSpace(settingsClinicNum))

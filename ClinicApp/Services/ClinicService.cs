@@ -85,7 +85,7 @@ public class ClinicService
     public async Task<string?> GetSettingAsync(string key)
     {
         var s = await _db.Settings.FirstOrDefaultAsync(st => st.Key == key);
-        return s?.Value;
+        return !string.IsNullOrWhiteSpace(s?.Value) ? s.Value : _config[key];
     }
 
     private string GetMsg91Setting(string name)
@@ -94,6 +94,9 @@ public class ClinicService
         var saved = _db.Settings.FirstOrDefault(s => s.Key == key)?.Value;
         return (!string.IsNullOrWhiteSpace(saved) ? saved : _config[key] ?? string.Empty).Trim();
     }
+
+    /// <summary>Reports whether the MSG91 key exists without returning the secret to the UI.</summary>
+    public bool HasMsg91AuthKey() => !string.IsNullOrWhiteSpace(GetMsg91Setting("AuthKey"));
 
     private (string AuthKey, string OtpTemplateId, string WhatsAppNumber, string WhatsAppTemplate, string WhatsAppLanguage) GetMsg91Config()
     {
