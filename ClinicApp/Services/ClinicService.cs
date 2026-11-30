@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Net;
 using ClinicApp.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -27,12 +28,42 @@ public record OtpVerifyResult(bool Ok, string? Error, int AttemptsLeft);
 
 public class ClinicService
 {
-    private static readonly HttpClient MessagingHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient MessagingHttp = CreateMessagingHttpClient();
     private readonly ApplicationDbContext _db;
     private readonly IConfiguration _config;
     private readonly IFileStorage? _fileStorage;
     private readonly ILogger<ClinicService> _logger;
     private readonly AdminNotificationService? _adminNotifications;
+
+    private static HttpClient CreateMessagingHttpClient()
+    {
+        var handler = new HttpClientHandler();
+        var proxyUrl = Environment.GetEnvironmentVariable("FIXIE_URL");
+        if (string.IsNullOrWhiteSpace(proxyUrl))
+            proxyUrl = Environment.GetEnvironmentVariable("QUOTAGUARDSTATIC_URL");
+
+        if (!string.IsNullOrWhiteSpace(proxyUrl))
+        {
+            if (!Uri.TryCreate(proxyUrl, UriKind.Absolute, out var proxyUri) ||
+                (proxyUri.Scheme != Uri.UriSchemeHttp && proxyUri.Scheme != Uri.UriSchemeHttps) ||
+                string.IsNullOrWhiteSpace(proxyUri.UserInfo))
+                throw new InvalidOperationException("FIXIE_URL must be the authenticated HTTP proxy URL from Fixie.");
+
+            var credentials = proxyUri.UserInfo.Split(':', 2);
+            if (credentials.Length != 2)
+                throw new InvalidOperationException("FIXIE_URL must include the proxy username and password.");
+
+            handler.Proxy = new WebProxy(proxyUri.GetLeftPart(UriPartial.Authority))
+            {
+                Credentials = new NetworkCredential(
+                    Uri.UnescapeDataString(credentials[0]),
+                    Uri.UnescapeDataString(credentials[1]))
+            };
+            handler.UseProxy = true;
+        }
+
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+    }
 
     // ==========================================
     // Task 2.1: IST timezone helper (cross-platform)
