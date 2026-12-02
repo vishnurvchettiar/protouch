@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Identity
 @implements IAsyncDisposable
+@using ClinicApp.Components.Account
 @using ClinicApp.Data
 @using ClinicApp.Services
 @attribute [Authorize(Roles = "Admin")]
@@ -9,6 +10,8 @@
 @inject ClinicService ClinicService
 @inject DietPlanDocumentService DietPlanDocuments
 @inject UserManager<ApplicationUser> UserManager
+@inject IClientInvitationEmailSender InvitationEmailSender
+@inject IConfiguration Configuration
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager NavManager
 @inject ILogger<AdminDashboard> _logger
@@ -1357,8 +1360,16 @@
             var invitation = await ClinicService.CreateClientInvitationAsync(newName, newEmail, newPhone, newStartWeight, newTargetWeight, newHeight, newNotes);
             var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
             lastCreatedEmail = newName.Trim();
-            lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(newPhone, $"Hello {newName.Trim()}, ProTouch has invited you to activate your client account. Open this secure link and verify your mobile number: {activationUrl}");
-            createUserMessage = "Invitation created. Send the activation link to the client."; createUserSuccess = true;
+            lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(newPhone, $"Hello {newName.Trim()}, ProTouch has invited you to activate your client account. Open this secure link and set your password: {activationUrl}");
+            if (!string.IsNullOrWhiteSpace(Configuration["Smtp:Host"]))
+            {
+                await InvitationEmailSender.SendActivationLinkAsync(newEmail.Trim(), activationUrl);
+                createUserMessage = "Invitation created and activation link emailed to the client."; createUserSuccess = true;
+            }
+            else
+            {
+                createUserMessage = "Invitation created. Email is not configured, so send the activation link to the client manually."; createUserSuccess = false;
+            }
             newName = newEmail = newPhone = newNotes = ""; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
         } catch (Exception ex) { createUserMessage = ex.Message; createUserSuccess = false; }
         finally { creatingUser = false; }

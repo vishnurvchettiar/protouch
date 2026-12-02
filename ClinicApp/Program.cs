@@ -166,7 +166,7 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddIdentityCore<ApplicationUser>(options => 
     {
         // Security focused defaults
-        options.SignIn.RequireConfirmedAccount = false; // Phone OTP is used for verification instead of email
+        options.SignIn.RequireConfirmedAccount = false; // Clinic invitations confirm email ownership before activation
         options.Password.RequireDigit = true;
         options.Password.RequiredLength = 8;
         options.Password.RequireNonAlphanumeric = false;
@@ -184,17 +184,24 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddSignInManager()
     .AddDefaultTokenProviders();
 
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
+    options.TokenLifespan = TimeSpan.FromHours(1));
+
 if (useMongo)
     builder.Services.AddScoped<IUserStore<ApplicationUser>, MongoCompatibleUserStore>();
 
 // Email sender selection
 if (!string.IsNullOrEmpty(builder.Configuration["Smtp:Host"]))
 {
-    builder.Services.AddSingleton<IEmailSender<ApplicationUser>, SmtpEmailSender>();
+    builder.Services.AddSingleton<SmtpEmailSender>();
+    builder.Services.AddSingleton<IEmailSender<ApplicationUser>>(services => services.GetRequiredService<SmtpEmailSender>());
+    builder.Services.AddSingleton<IClientInvitationEmailSender>(services => services.GetRequiredService<SmtpEmailSender>());
 }
 else
 {
-    builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+    builder.Services.AddSingleton<IdentityNoOpEmailSender>();
+    builder.Services.AddSingleton<IEmailSender<ApplicationUser>>(services => services.GetRequiredService<IdentityNoOpEmailSender>());
+    builder.Services.AddSingleton<IClientInvitationEmailSender>(services => services.GetRequiredService<IdentityNoOpEmailSender>());
 }
 
 var app = builder.Build();
