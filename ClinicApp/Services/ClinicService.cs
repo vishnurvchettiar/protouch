@@ -170,7 +170,7 @@ public class ClinicService
         var recipients = messages.Select(item => new
         {
             to = new[] { Msg91InternationalPhone(item.Phone) },
-            components = new { body_1 = new { type = "text", value = item.Message } }
+            components = new { body_1 = new { type = "text", value = NormalizeWhatsAppTemplateValue(item.Message) } }
         }).ToArray();
         if (recipients.Length == 0) return;
         var payload = new
@@ -202,6 +202,11 @@ public class ClinicService
             throw new InvalidOperationException($"MSG91 WhatsApp send failed (HTTP {(int)response.StatusCode}): {detail}");
         }
     }
+
+    // MSG91 rejects line breaks in a WhatsApp template's text parameter. Campaign
+    // previews keep their formatting; flatten only the value sent to the provider.
+    private static string NormalizeWhatsAppTemplateValue(string value) =>
+        Regex.Replace(value ?? string.Empty, @"\s+", " ").Trim();
 
     private static bool IsMsg91Success(string body)
     {
