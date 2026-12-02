@@ -196,7 +196,11 @@ public class ClinicService
         using var response = await MessagingHttp.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode || !IsMsg91Success(body))
-            throw new InvalidOperationException($"MSG91 WhatsApp send failed (HTTP {(int)response.StatusCode}). Check the approved template, integrated number and account status.");
+        {
+            var detail = string.IsNullOrWhiteSpace(body) ? response.ReasonPhrase : body.Trim();
+            if (detail?.Length > 800) detail = detail[..800] + "…";
+            throw new InvalidOperationException($"MSG91 WhatsApp send failed (HTTP {(int)response.StatusCode}): {detail}");
+        }
     }
 
     private static bool IsMsg91Success(string body)
@@ -1193,7 +1197,8 @@ public class ClinicService
             }
         }
 
-        var status = failed > 0 ? $"Partial ({failed} failed)"
+        var status = failed > 0 && sent + simulated == 0 ? $"Failed ({failed} failed)"
+                   : failed > 0 ? $"Partial ({failed} failed)"
                    : mode == "MSG91" ? "Bulk campaign queued with MSG91"
                    : "Bulk campaign simulated";
         _db.WhatsAppLogs.Add(new WhatsAppLog
