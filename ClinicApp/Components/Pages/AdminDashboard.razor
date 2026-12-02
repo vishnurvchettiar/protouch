@@ -552,6 +552,7 @@
                 <div class="pt-card pt-form">
                     <div class="pt-step"><em>2</em>Write the message</div>
                     <div class="pt-toolbar pt-toolbar--tight">
+                        <button type="button" class="pt-btn pt-btn--sm" @onclick="UseFeeTemplate">Fee reminder</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="UseDietTemplate">Diet reminder</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="UseAppointmentTemplate">Appointment</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="InsertNameToken">Insert name</button>
@@ -604,11 +605,13 @@
                         @foreach (var log in whatsappLogs.Take(8))
                         {
                             var badges = WhatsAppLogHelper.GetLogDetailBadges(log.LogDetail);
+                            var errors = WhatsAppLogHelper.GetLogDetailErrors(log.LogDetail);
                             <li class="pt-row">
                                 <div class="pt-row-main">
                                     <strong>@log.TargetAudience</strong>
                                     <small class="pt-clip">@log.MessageTemplate</small>
                                     <small>@TimeZoneInfo.ConvertTimeFromUtc(log.SentAt, GetIst()).ToString("dd MMM, hh:mm tt")</small>
+                                    @foreach (var error in errors.Take(3)) { <small class="pt-err">@error.Recipient: @error.Error</small> }
                                 </div>
                                 <div class="pt-row-actions">
                                     <span class="pt-ov-pill">@log.Status · @log.RecipientCount</span>
@@ -1609,7 +1612,7 @@
         try
         {
             var progress = new Progress<(int sent, int failed, int total)>(r => { campaignSent = r.sent; campaignFailed = r.failed; campaignTotal = r.total; InvokeAsync(StateHasChanged); });
-            var result = await ClinicService.SendCsvWhatsAppCampaignAsync("CSV broadcast", campaignText, csvRecipients, progress);
+            var result = await ClinicService.SendCsvWhatsAppCampaignAsync(campaignTemplateLabel, campaignText, csvRecipients, progress);
 
             if (result.Mode != "MSG91")
                 campaignSuccessMsg = $"Test run only: {result.Simulated} messages were simulated and nothing was sent. Switch WhatsApp mode to MSG91 in Settings to send for real.";
@@ -1633,7 +1636,9 @@
         finally { sendingCampaign = false; }
     }
 
-    private void UseDietTemplate() => campaignText = "Hello {{Name}}, this is your ProTouch Physio - Slimming Clinic diet reminder. Please follow your prescribed diet plan and update today's morning weight.";
+    private string campaignTemplateLabel = "CSV broadcast";
+    private void UseFeeTemplate() { campaignTemplateLabel = "Fee reminder"; campaignText = "Hello {{Name}}, this is a friendly reminder from ProTouch Physio - Slimming Clinic to check any pending clinic fees. Please contact us if you have already paid."; }
+    private void UseDietTemplate() { campaignTemplateLabel = "Diet reminder"; campaignText = "Hello {{Name}}, this is your ProTouch Physio - Slimming Clinic diet reminder. Please follow your prescribed diet plan and update today's morning weight."; }
 
     // Diet Plan Panel methods (Requirements 9, 10, 11)
     private void OpenDietPanel()
@@ -1962,7 +1967,7 @@
         return (campaignText ?? "").Replace("{{Name}}", name).Replace("{Name}", name);
     }
 
-    private void UseAppointmentTemplate() => campaignText = "Hello {{Name}}, a reminder about your appointment at ProTouch Physio - Slimming Clinic. Please reply to confirm.";
+    private void UseAppointmentTemplate() { campaignTemplateLabel = "Appointment reminder"; campaignText = "Hello {{Name}}, a reminder about your appointment at ProTouch Physio - Slimming Clinic. Please reply to confirm."; }
     private void InsertNameToken() => campaignText = (campaignText ?? "") + "{{Name}}";
 
     // Line chart of weight over time with a dashed target line, drawn to one scale.
