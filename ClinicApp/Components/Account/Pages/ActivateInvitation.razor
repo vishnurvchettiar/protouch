@@ -9,31 +9,25 @@
 @inject RoleManager<IdentityRole> RoleManager
 @inject ClinicApp.Services.ClinicService ClinicService
 @inject NavigationManager Navigation
-@inject IWebHostEnvironment Environment
 
 <PageTitle>Activate invitation | ProTouch</PageTitle>
-<AuthSplitShell BrandTitle="Your ProTouch account" BrandTagline="Verify your mobile number to activate your clinic invitation." Benefits="@(new[] { "Secure phone verification", "Choose your own password", "Access your personal care plan" })">
+<AuthSplitShell BrandTitle="Your ProTouch account" BrandTagline="Create a password to activate your clinic invitation." Benefits="@(new[] { "Secure email invitation", "Choose your own password", "Access your personal care plan" })">
     <h1 class="pt-auth-heading">Activate your invitation</h1>
-    @if (!string.IsNullOrWhiteSpace(message)) { <div class="pt-auth-alert pt-auth-alert--info" role="status">@message</div> }
     @if (invitation == null)
     {
         <p class="pt-auth-subheading">This invitation is missing, expired, or already used. Please contact the clinic for a new invitation.</p>
     }
-    else if (!sentCode)
-    {
-        <p class="pt-auth-subheading">Invitation for <strong>@invitation.FullName</strong>. We’ll send a verification code to @ClinicApp.Services.ClinicService.MaskPhone(invitation.PhoneNumber).</p>
-        <button class="pt-auth-button" @onclick="SendCode" disabled="@busy">Send verification code</button>
-    }
     else
     {
-        <p class="pt-auth-subheading">Enter the code sent to @ClinicApp.Services.ClinicService.MaskPhone(invitation.PhoneNumber), then choose a password.</p>
-        @if (!string.IsNullOrWhiteSpace(testCode) && Environment.IsDevelopment()) { <p class="pt-auth-alert pt-auth-alert--info">Development test code: <strong>@testCode</strong></p> }
+        <p class="pt-auth-subheading">Invitation for <strong>@invitation.FullName</strong>. Create a password to finish setting up your account.</p>
+        @if (!string.IsNullOrWhiteSpace(message)) { <div class="pt-auth-alert pt-auth-alert--error" role="alert">@message</div> }
         <EditForm Model="Input" OnValidSubmit="Activate" FormName="activate-invite">
             <DataAnnotationsValidator /><ValidationSummary class="pt-auth-field-error" />
-            <div class="pt-auth-field"><label>Verification code</label><InputText @bind-Value="Input.Code" class="pt-auth-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></div>
-            <div class="pt-auth-field"><label>Password</label><InputText @bind-Value="Input.Password" type="password" class="pt-auth-input" autocomplete="new-password" /></div>
-            <div class="pt-auth-field"><label>Confirm password</label><InputText @bind-Value="Input.ConfirmPassword" type="password" class="pt-auth-input" autocomplete="new-password" /></div>
-            <button class="pt-auth-button" type="submit" disabled="@busy">Verify and activate</button>
+            <div class="pt-auth-field"><label for="password">Password</label><InputText id="password" @bind-Value="Input.Password" type="password" class="pt-auth-input" autocomplete="new-password" /></div>
+            <ValidationMessage For="() => Input.Password" class="pt-auth-field-error" />
+            <div class="pt-auth-field"><label for="confirm">Confirm password</label><InputText id="confirm" @bind-Value="Input.ConfirmPassword" type="password" class="pt-auth-input" autocomplete="new-password" /></div>
+            <ValidationMessage For="() => Input.ConfirmPassword" class="pt-auth-field-error" />
+            <button class="pt-auth-button" type="submit" disabled="@busy">@(busy ? "Activating..." : "Set password and activate")</button>
         </EditForm>
     }
 </AuthSplitShell>
@@ -42,23 +36,22 @@
     [SupplyParameterFromQuery(Name = "invitation")] public Guid? InvitationId { get; set; }
     private ClientInvitation? invitation;
     private InputModel Input { get; set; } = new();
-    private bool sentCode, busy;
-    private string? message, testCode;
-    protected override async Task OnParametersSetAsync() => invitation = InvitationId.HasValue ? await ClinicService.GetActiveClientInvitationAsync(InvitationId.Value) : null;
-    private async Task SendCode() {
+    private bool busy;
+    private string? message;
+
+    protected override async Task OnParametersSetAsync() =>
+        invitation = InvitationId.HasValue ? await ClinicService.GetActiveClientInvitationAsync(InvitationId.Value) : null;
+
+    private async Task Activate()
+    {
         if (invitation == null) return;
         busy = true;
-        try { var result = await ClinicService.SendOtpAsync(invitation.PhoneNumber); if (!result.Sent) { message = result.Error; return; } testCode = result.TestCode; sentCode = true; message = "Verification code sent."; }
-        finally { busy = false; }
-    }
-    private async Task Activate() {
-        if (invitation == null) return;
-        busy = true;
-        try {
-            var check = await ClinicService.VerifyOtpAsync(invitation.PhoneNumber, Input.Code);
-            if (!check.Ok) { message = check.Error; return; }
-            if (await UserManager.FindByEmailAsync(invitation.Email) != null || await ClinicService.IsPhoneRegisteredAsync(invitation.PhoneNumber)) { message = "This invitation can no longer be used. Please contact the clinic."; return; }
-            var user = new ApplicationUser { UserName = invitation.Email, Email = invitation.Email, EmailConfirmed = false, FullName = invitation.FullName, PhoneNumber = "+" + ClinicApp.Services.ClinicService.CanonicalPhone(invitation.PhoneNumber), PhoneNumberConfirmed = true };
+        try
+        {
+            if (await UserManager.FindByEmailAsync(invitation.Email) != null || await ClinicService.IsPhoneRegisteredAsync(invitation.PhoneNumber))
+            { message = "This invitation can no longer be used. Please contact the clinic."; return; }
+
+            var user = new ApplicationUser { UserName = invitation.Email, Email = invitation.Email, EmailConfirmed = true, FullName = invitation.FullName, PhoneNumber = "+" + ClinicApp.Services.ClinicService.CanonicalPhone(invitation.PhoneNumber), PhoneNumberConfirmed = false };
             var result = await UserManager.CreateAsync(user, Input.Password);
             if (!result.Succeeded) { message = string.Join(" ", result.Errors.Select(e => e.Description)); return; }
             if (!await RoleManager.RoleExistsAsync("Client")) await RoleManager.CreateAsync(new IdentityRole("Client"));
@@ -66,14 +59,24 @@
             await ClinicService.EnsureClientProfileExistsAsync(user.Id, invitation.StartWeight, invitation.TargetWeight, invitation.Height);
             var profile = await ClinicService.GetClientProfileByUserIdAsync(user.Id);
             if (profile != null) { profile.DoctorNotes = invitation.DoctorNotes; await ClinicService.UpdateClientProfileAsync(profile); }
-            if (!await ClinicService.AcceptClientInvitationAsync(invitation.Id)) { await UserManager.DeleteAsync(user); message = "Invitation expired. Please request a new one."; return; }
+            if (!await ClinicService.AcceptClientInvitationAsync(invitation.Id))
+            {
+                await ClinicService.DeleteClientDataAsync(user.Id);
+                await UserManager.DeleteAsync(user);
+                invitation = null;
+                message = "Invitation expired. Please request a new one.";
+                return;
+            }
             await SignInManager.SignInAsync(user, false);
             Navigation.NavigateTo("client-dashboard", forceLoad: true);
-        } finally { busy = false; }
+        }
+        finally { busy = false; }
     }
-    private sealed class InputModel {
-        [Required, RegularExpression(@"^\d{6}$", ErrorMessage = "Enter the 6-digit code.")] public string Code { get; set; } = "";
-        [Required, StringLength(100, MinimumLength = 8), RegularExpression(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,100}$", ErrorMessage = "Use at least 8 characters with uppercase, lowercase and a number.")] public string Password { get; set; } = "";
+
+    private sealed class InputModel
+    {
+        [Required, StringLength(100, MinimumLength = 8), RegularExpression(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,100}$", ErrorMessage = "Use at least 8 characters with uppercase, lowercase and a number.")]
+        public string Password { get; set; } = "";
         [Required, Compare(nameof(Password), ErrorMessage = "Passwords do not match.")] public string ConfirmPassword { get; set; } = "";
     }
 }
