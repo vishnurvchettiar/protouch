@@ -1906,6 +1906,7 @@ a:hover {
     font-weight: 700;
     text-decoration: none;
 }
+.pt-auth-actions { display: flex; flex-direction: column; gap: 12px; }
 .pt-auth-link:hover { text-decoration: underline; }
 
 @media (max-width: 520px) {
