@@ -15,19 +15,19 @@
     <h1 class="pt-auth-heading">Activate your invitation</h1>
     @if (invitation == null)
     {
-        <p class="pt-auth-subheading">This invitation is missing, expired, or already used. Please contact the clinic for a new invitation.</p>
+        <p class="pt-auth-subheading">This invitation link is missing, expired, or already used. Links expire after one hour. Ask the clinic to send you a fresh link.</p>
     }
     else
     {
         <p class="pt-auth-subheading">Invitation for <strong>@invitation.FullName</strong>. Create a password to finish setting up your account.</p>
         @if (!string.IsNullOrWhiteSpace(message)) { <div class="pt-auth-alert pt-auth-alert--error" role="alert">@message</div> }
-        <EditForm Model="Input" OnValidSubmit="Activate" FormName="activate-invite">
+        <EditForm Model="Input" OnValidSubmit="Activate" FormName="activate-invite" method="post">
             <DataAnnotationsValidator /><ValidationSummary class="pt-auth-field-error" />
             <div class="pt-auth-field"><label for="password">Password</label><InputText id="password" @bind-Value="Input.Password" type="password" class="pt-auth-input" autocomplete="new-password" /></div>
             <ValidationMessage For="() => Input.Password" class="pt-auth-field-error" />
             <div class="pt-auth-field"><label for="confirm">Confirm password</label><InputText id="confirm" @bind-Value="Input.ConfirmPassword" type="password" class="pt-auth-input" autocomplete="new-password" /></div>
             <ValidationMessage For="() => Input.ConfirmPassword" class="pt-auth-field-error" />
-            <button class="pt-auth-button" type="submit" disabled="@busy">@(busy ? "Activating..." : "Set password and activate")</button>
+            <button class="pt-auth-button" type="submit">Set password and activate</button>
         </EditForm>
     }
 </AuthSplitShell>
@@ -35,8 +35,8 @@
 @code {
     [SupplyParameterFromQuery(Name = "invitation")] public Guid? InvitationId { get; set; }
     private ClientInvitation? invitation;
+    [SupplyParameterFromForm(FormName = "activate-invite")]
     private InputModel Input { get; set; } = new();
-    private bool busy;
     private string? message;
 
     protected override async Task OnParametersSetAsync() =>
@@ -45,32 +45,27 @@
     private async Task Activate()
     {
         if (invitation == null) return;
-        busy = true;
-        try
-        {
-            if (await UserManager.FindByEmailAsync(invitation.Email) != null || await ClinicService.IsPhoneRegisteredAsync(invitation.PhoneNumber))
-            { message = "This invitation can no longer be used. Please contact the clinic."; return; }
+        if (await UserManager.FindByEmailAsync(invitation.Email) != null || await ClinicService.IsPhoneRegisteredAsync(invitation.PhoneNumber))
+        { message = "This invitation can no longer be used. Please contact the clinic."; return; }
 
-            var user = new ApplicationUser { UserName = invitation.Email, Email = invitation.Email, EmailConfirmed = true, FullName = invitation.FullName, PhoneNumber = "+" + ClinicApp.Services.ClinicService.CanonicalPhone(invitation.PhoneNumber), PhoneNumberConfirmed = false };
-            var result = await UserManager.CreateAsync(user, Input.Password);
-            if (!result.Succeeded) { message = string.Join(" ", result.Errors.Select(e => e.Description)); return; }
-            if (!await RoleManager.RoleExistsAsync("Client")) await RoleManager.CreateAsync(new IdentityRole("Client"));
-            await UserManager.AddToRoleAsync(user, "Client");
-            await ClinicService.EnsureClientProfileExistsAsync(user.Id, invitation.StartWeight, invitation.TargetWeight, invitation.Height);
-            var profile = await ClinicService.GetClientProfileByUserIdAsync(user.Id);
-            if (profile != null) { profile.DoctorNotes = invitation.DoctorNotes; await ClinicService.UpdateClientProfileAsync(profile); }
-            if (!await ClinicService.AcceptClientInvitationAsync(invitation.Id))
-            {
-                await ClinicService.DeleteClientDataAsync(user.Id);
-                await UserManager.DeleteAsync(user);
-                invitation = null;
-                message = "Invitation expired. Please request a new one.";
-                return;
-            }
-            await SignInManager.SignInAsync(user, false);
-            Navigation.NavigateTo("client-dashboard", forceLoad: true);
+        var user = new ApplicationUser { UserName = invitation.Email, Email = invitation.Email, EmailConfirmed = true, FullName = invitation.FullName, PhoneNumber = "+" + ClinicApp.Services.ClinicService.CanonicalPhone(invitation.PhoneNumber), PhoneNumberConfirmed = false };
+        var result = await UserManager.CreateAsync(user, Input.Password);
+        if (!result.Succeeded) { message = string.Join(" ", result.Errors.Select(e => e.Description)); return; }
+        if (!await RoleManager.RoleExistsAsync("Client")) await RoleManager.CreateAsync(new IdentityRole("Client"));
+        await UserManager.AddToRoleAsync(user, "Client");
+        await ClinicService.EnsureClientProfileExistsAsync(user.Id, invitation.StartWeight, invitation.TargetWeight, invitation.Height);
+        var profile = await ClinicService.GetClientProfileByUserIdAsync(user.Id);
+        if (profile != null) { profile.DoctorNotes = invitation.DoctorNotes; await ClinicService.UpdateClientProfileAsync(profile); }
+        if (!await ClinicService.AcceptClientInvitationAsync(invitation.Id))
+        {
+            await ClinicService.DeleteClientDataAsync(user.Id);
+            await UserManager.DeleteAsync(user);
+            invitation = null;
+            message = "Invitation expired. Please request a new one.";
+            return;
         }
-        finally { busy = false; }
+        await SignInManager.SignInAsync(user, false);
+        Navigation.NavigateTo("client-dashboard", forceLoad: true);
     }
 
     private sealed class InputModel

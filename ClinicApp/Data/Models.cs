@@ -131,7 +131,7 @@ public class ClientInvitation
     public string Status { get; set; } = "Pending";
 
     public DateTime InvitedAtUtc { get; set; } = DateTime.UtcNow;
-    public DateTime ExpiresAtUtc { get; set; } = DateTime.UtcNow.AddDays(7);
+    public DateTime ExpiresAtUtc { get; set; } = DateTime.UtcNow.AddHours(1);
     public DateTime? AcceptedAtUtc { get; set; }
 }
 

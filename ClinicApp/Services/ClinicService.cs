@@ -1287,28 +1287,42 @@ public class ClinicService
         var canonicalPhone = CanonicalPhone(phone) ?? throw new ArgumentException("Enter a valid 10-digit mobile number.", nameof(phone));
         var canonicalEmail = email.Trim();
         var now = DateTime.UtcNow;
+
+        // Expired pending records cannot be used and should not accumulate.
+        var expiredInvitations = await _db.ClientInvitations
+            .Where(invitation => invitation.Status == "Pending" && invitation.ExpiresAtUtc <= now)
+            .ToListAsync();
+        if (expiredInvitations.Count > 0)
+            _db.ClientInvitations.RemoveRange(expiredInvitations);
+
         var pendingEmail = await _db.ClientInvitations.FirstOrDefaultAsync(invitation =>
             invitation.Email == canonicalEmail && invitation.Status == "Pending" && invitation.ExpiresAtUtc > now);
         if (pendingEmail != null && pendingEmail.PhoneNumber != canonicalPhone)
             throw new InvalidOperationException("An active invitation already uses this email address.");
 
-        var invitation = await _db.ClientInvitations.FirstOrDefaultAsync(item =>
-            item.PhoneNumber == canonicalPhone && item.Status == "Pending" && item.ExpiresAtUtc > now);
-        if (invitation == null)
-        {
-            invitation = new ClientInvitation { PhoneNumber = canonicalPhone };
-            _db.ClientInvitations.Add(invitation);
-        }
+        // Replace every pending link for this recipient with a new ID. The old
+        // URL therefore stays invalid even when an invite is regenerated early.
+        var previousInvitations = await _db.ClientInvitations
+            .Where(invitation => invitation.Status == "Pending" &&
+                (invitation.PhoneNumber == canonicalPhone || invitation.Email == canonicalEmail))
+            .ToListAsync();
+        if (previousInvitations.Count > 0)
+            _db.ClientInvitations.RemoveRange(previousInvitations);
 
-        invitation.FullName = fullName.Trim();
-        invitation.Email = canonicalEmail;
-        invitation.StartWeight = startWeight;
-        invitation.TargetWeight = targetWeight;
-        invitation.Height = height;
-        invitation.DoctorNotes = (doctorNotes ?? string.Empty).Trim();
-        invitation.Status = "Pending";
-        invitation.InvitedAtUtc = now;
-        invitation.ExpiresAtUtc = now.AddDays(7);
+        var invitation = new ClientInvitation
+        {
+            FullName = fullName.Trim(),
+            Email = canonicalEmail,
+            PhoneNumber = canonicalPhone,
+            StartWeight = startWeight,
+            TargetWeight = targetWeight,
+            Height = height,
+            DoctorNotes = (doctorNotes ?? string.Empty).Trim(),
+            Status = "Pending",
+            InvitedAtUtc = now,
+            ExpiresAtUtc = now.AddHours(1)
+        };
+        _db.ClientInvitations.Add(invitation);
         await _db.SaveChangesAsync();
         return invitation;
     }

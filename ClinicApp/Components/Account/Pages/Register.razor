@@ -1,9 +1,9 @@
 @page "/Account/Register"
 @layout AuthLayout
 <PageTitle>Invitation required | ProTouch</PageTitle>
-<AuthSplitShell BrandTitle="Join ProTouch" BrandTagline="Client accounts are created through a clinic invitation." Benefits="@(new[] { "Secure phone verification", "Choose your own password", "Access your personal care plan" })">
+<AuthSplitShell BrandTitle="Join ProTouch" BrandTagline="Client accounts are created through a clinic invitation." Benefits="@(new[] { "Secure email invitation", "Choose your own password", "Access your personal care plan" })">
     <h1 class="pt-auth-heading">Invitation required</h1>
-    <p class="pt-auth-subheading">Ask the clinic to send you an invitation link. You’ll verify your mobile number and set your password when you activate it.</p>
+    <p class="pt-auth-subheading">Ask the clinic to send you an invitation link. Open it to choose your password and activate your account.</p>
     <a class="pt-auth-button" href="/Account/ActivateInvitation">I have an invitation</a>
     <p><a href="/Account/Login">Back to sign in</a></p>
 </AuthSplitShell>
