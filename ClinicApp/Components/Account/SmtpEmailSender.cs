@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Mail;
 using System.Threading.Tasks;
+using System.Threading;
 using ClinicApp.Data;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Identity;
@@ -26,10 +27,17 @@ internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>, IClientIn
 
         var client = new SmtpClient(host, port)
         {
-            EnableSsl = enableSsl
+            EnableSsl = enableSsl,
+            Timeout = 15000
         };
         if (!string.IsNullOrEmpty(user)) client.Credentials = new NetworkCredential(user, pass);
         return client;
+    }
+
+    private static async Task SendMailWithTimeoutAsync(SmtpClient client, MailMessage message)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await client.SendMailAsync(message, timeout.Token);
     }
 
     private string GetFromAddress()
@@ -44,7 +52,7 @@ internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>, IClientIn
         var body = $"Please confirm your account by clicking the following link: <a href=\"{WebUtility.HtmlEncode(confirmationLink)}\">Confirm email</a>";
         using var message = new MailMessage(from, email, subject, body) { IsBodyHtml = true };
         using var client = BuildClient();
-        await client.SendMailAsync(message);
+        await SendMailWithTimeoutAsync(client, message);
     }
 
     public async Task SendActivationLinkAsync(string email, string activationLink)
@@ -54,7 +62,7 @@ internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>, IClientIn
         var body = $"Create your ProTouch account password using this secure link: <a href=\"{WebUtility.HtmlEncode(activationLink)}\">Activate account</a>. The link expires with your clinic invitation.";
         using var message = new MailMessage(from, email, subject, body) { IsBodyHtml = true };
         using var client = BuildClient();
-        await client.SendMailAsync(message);
+        await SendMailWithTimeoutAsync(client, message);
     }
 
     public async Task SendPasswordResetLinkAsync(ApplicationUser user, string email, string resetLink)
@@ -64,7 +72,7 @@ internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>, IClientIn
         var body = $"Reset your ProTouch password using this secure link: <a href=\"{WebUtility.HtmlEncode(resetLink)}\">Reset password</a>. If you did not request this, you can ignore this email.";
         using var message = new MailMessage(from, email, subject, body) { IsBodyHtml = true };
         using var client = BuildClient();
-        await client.SendMailAsync(message);
+        await SendMailWithTimeoutAsync(client, message);
     }
 
     public async Task SendPasswordResetCodeAsync(ApplicationUser user, string email, string resetCode)
@@ -74,6 +82,6 @@ internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>, IClientIn
         var body = $"Use the following code to reset your password: {resetCode}";
         using var message = new MailMessage(from, email, subject, body) { IsBodyHtml = false };
         using var client = BuildClient();
-        await client.SendMailAsync(message);
+        await SendMailWithTimeoutAsync(client, message);
     }
 }

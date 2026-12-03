@@ -1378,25 +1378,44 @@
 
     private async Task CreateClientInvitation()
     {
+        if (creatingUser) return;
         creatingUser = true;
+        createUserMessage = "Checking details and preparing the invitation…";
+        createUserSuccess = false;
+        lastCreatedEmail = "";
+        lastCredentialWhatsAppLink = "";
         try {
             if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail) || string.IsNullOrWhiteSpace(newPhone)) { createUserMessage = "Name, email and mobile number are required."; createUserSuccess = false; return; }
             if (await UserManager.FindByEmailAsync(newEmail.Trim()) != null) { createUserMessage = "A user with this email already exists."; createUserSuccess = false; return; }
             if (await ClinicService.IsPhoneRegisteredAsync(newPhone)) { createUserMessage = "This mobile number already belongs to an account."; createUserSuccess = false; return; }
             var invitation = await ClinicService.CreateClientInvitationAsync(newName, newEmail, newPhone, newStartWeight, newTargetWeight, newHeight, newNotes);
             var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
-            lastCreatedEmail = newName.Trim();
+            lastCreatedEmail = newEmail.Trim();
             lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(newPhone, $"Hello {newName.Trim()}, ProTouch has invited you to activate your client account. Open this secure link and set your password: {activationUrl}");
+            newName = newEmail = newPhone = newNotes = ""; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
             if (!string.IsNullOrWhiteSpace(Configuration["Smtp:Host"]))
             {
-                await InvitationEmailSender.SendActivationLinkAsync(newEmail.Trim(), activationUrl);
-                createUserMessage = "Invitation created and activation link emailed to the client."; createUserSuccess = true;
+                createUserMessage = "Invitation created. Sending the activation email…";
+                try
+                {
+                    await InvitationEmailSender.SendActivationLinkAsync(lastCreatedEmail, activationUrl);
+                    createUserMessage = "Invitation created and activation link emailed to the client.";
+                    createUserSuccess = true;
+                }
+                catch (OperationCanceledException)
+                {
+                    createUserMessage = "Invitation created, but the email timed out. Use the WhatsApp link to send it, then check the SMTP settings.";
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Invitation was created, but activation email delivery failed.");
+                    createUserMessage = "Invitation created, but the email could not be sent. Use the WhatsApp link to send it, then check the SMTP settings.";
+                }
             }
             else
             {
                 createUserMessage = "Invitation created. Email is not configured, so send the activation link to the client manually."; createUserSuccess = false;
             }
-            newName = newEmail = newPhone = newNotes = ""; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
         } catch (Exception ex) { createUserMessage = ex.Message; createUserSuccess = false; }
         finally { creatingUser = false; }
     }
