@@ -237,7 +237,19 @@
                 <div class="pt-grid2">
                     <div class="pt-field"><label for="nu-name">Full name</label><input id="nu-name" class="pt-input" @bind="newName" /></div>
                     @if (editingUserId != null) { <div class="pt-field"><label>Role</label><input class="pt-input" value="Client" disabled /></div> }
-                    <div class="pt-field"><label for="nu-email">Email / username</label><input id="nu-email" class="pt-input" type="email" @bind="newEmail" disabled="@(editingUserId != null)" /></div>
+                    <div class="pt-field">
+                        <label for="nu-email">Email / username</label>
+                        <input id="nu-email" class="pt-input" type="email" @bind="newEmail" @bind:after="CheckInviteEmailAsync" disabled="@(editingUserId != null)" />
+                        @if (checkingInviteEmail) { <small class="pt-ov-sub">Checking email…</small> }
+                        @if (!string.IsNullOrWhiteSpace(invitationEmailHint))
+                        {
+                            <small class="pt-invite-email-hint">@invitationEmailHint</small>
+                            @if (existingInviteClient != null)
+                            {
+                                <button type="button" class="pt-btn pt-btn--sm" @onclick="OpenExistingInviteClient">Open existing client</button>
+                            }
+                        }
+                    </div>
                     <div class="pt-field"><label for="nu-phone">Mobile number (WhatsApp)</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="98765 43210" required /></div>
                 </div>
                 @if (editingUserId == null)
@@ -1076,6 +1088,8 @@
     // Add/Edit user
     private string? editingUserId = null;
     private ClientProfile? existingInviteClient;
+    private bool checkingInviteEmail;
+    private string invitationEmailHint = "";
     private string newName = "", newEmail = "", newPhone = "", newNotes = "", createUserMessage = "";
     private string lastCreatedEmail = "", lastCredentialWhatsAppLink = "";
     private double newStartWeight = 70, newTargetWeight = 65, newHeight = 170;
@@ -1440,6 +1454,38 @@
         finally { loadingInvitations = false; }
     }
 
+    private async Task CheckInviteEmailAsync()
+    {
+        existingInviteClient = null;
+        invitationEmailHint = "";
+        var email = newEmail.Trim();
+        if (editingUserId != null || string.IsNullOrWhiteSpace(email) || !email.Contains('@')) return;
+
+        checkingInviteEmail = true;
+        try
+        {
+            var existingUser = await UserManager.FindByEmailAsync(email);
+            if (existingUser != null)
+            {
+                existingInviteClient = clients.FirstOrDefault(client => client.UserId == existingUser.Id);
+                invitationEmailHint = existingInviteClient != null
+                    ? "This email already has a client account. Open it below; a second invitation cannot be created."
+                    : "This email already belongs to an account, so it cannot be invited again.";
+                return;
+            }
+
+            var existingInvitation = activeInvitations.FirstOrDefault(invitation =>
+                string.Equals(invitation.Email, email, StringComparison.OrdinalIgnoreCase));
+            if (existingInvitation != null)
+                invitationEmailHint = "An unused invitation already exists for this email. Regenerate it from Active invitations below to replace the old link.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not check the invitation email address.");
+        }
+        finally { checkingInviteEmail = false; }
+    }
+
     private static string InvitationTimeLeft(ClientInvitation invitation)
     {
         var minutes = (int)Math.Ceiling((invitation.ExpiresAtUtc - DateTime.UtcNow).TotalMinutes);
@@ -1493,6 +1539,7 @@
         lastCreatedEmail = "";
         lastCredentialWhatsAppLink = "";
         existingInviteClient = null;
+        invitationEmailHint = "";
         try
         {
             if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail) || string.IsNullOrWhiteSpace(newPhone))

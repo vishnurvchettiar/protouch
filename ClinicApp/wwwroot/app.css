@@ -7590,6 +7590,7 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 .pt-campaign-list .pt-ov-pill,
 .pt-campaign-list .badge-clinic { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .pt-invitations { margin-top: 14px; }
+.pt-invite-email-hint { display: block; color: #7a4e00; line-height: 1.4; }
 .pt-invitation-list .pt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .pt-invitation-list .pt-row-main { min-width: 0; }
 .pt-invitation-list .pt-row-main small { overflow-wrap: anywhere; }
