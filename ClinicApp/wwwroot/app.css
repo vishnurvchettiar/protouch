@@ -7621,12 +7621,18 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 .pt-drop:focus-within { outline: 2px solid #008d36; outline-offset: 2px; }
 .pt-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .pt-send-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.84rem; }
+.pt-send-row > span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.pt-send-row .pt-row-actions { flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
 .pt-progress { height: 8px; border-radius: 99px; background: #eef3f0; overflow: hidden; }
 .pt-progress-bar { height: 100%; background: #008d36; border-radius: 99px; transition: width 0.3s ease; }
 .pt-chat { background: #e9e2d6; border-radius: 14px; padding: 14px; }
 .pt-chat-label { font-size: 0.72rem; color: #6a6358; text-align: center; margin-bottom: 10px; }
 .pt-bubble { background: #dcf8c6; border-radius: 12px 12px 2px 12px; padding: 10px 12px; font-size: 0.84rem; line-height: 1.45; max-width: 290px; margin-left: auto; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); color: #14281d; white-space: pre-wrap; word-break: break-word; }
 .pt-bubble small { display: block; margin-top: 8px; font-size: 0.74rem; color: #5f7a6c; }
+@media (max-width: 640px) {
+  .pt-send-row .pt-row-actions { width: 100%; justify-content: stretch; }
+  .pt-send-row .pt-row-actions .pt-btn { flex: 1 1 130px; }
+}
 
 /* Feedback */
 .pt-review { display: flex; flex-direction: column; gap: 8px; }
