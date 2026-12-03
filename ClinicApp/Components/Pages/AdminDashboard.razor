@@ -260,7 +260,16 @@
                         <button type="button" class="pt-btn pt-btn--pri" @onclick="SaveEditUser" disabled="@creatingUser">@(creatingUser ? "Saving..." : "Save changes")</button>
                     }
                 </div>
-                @if (!string.IsNullOrWhiteSpace(createUserMessage)) { <div class="clinic-alert @(createUserSuccess ? "clinic-alert-info" : "clinic-alert-danger")" role="status">@createUserMessage</div> }
+                @if (!string.IsNullOrWhiteSpace(createUserMessage))
+                {
+                    <div class="clinic-alert @(createUserSuccess ? "clinic-alert-info" : "clinic-alert-danger")" role="status">
+                        <span>@createUserMessage</span>
+                        @if (existingInviteClient != null)
+                        {
+                            <button type="button" class="pt-btn pt-btn--sm" @onclick="OpenExistingInviteClient">Open existing client</button>
+                        }
+                    </div>
+                }
             </div>
             <div class="pt-card">
                 <div class="pt-card-head"><h3>What each role can do</h3></div>
@@ -296,7 +305,7 @@
             }
             else if (activeInvitations.Count == 0)
             {
-                <p class="pt-ov-empty">No active invitations. New invitations will appear here.</p>
+                <p class="pt-ov-empty">No unused invitations. Existing accounts are managed in Clients and cannot be invited a second time.</p>
             }
             else
             {
@@ -1066,6 +1075,7 @@
 
     // Add/Edit user
     private string? editingUserId = null;
+    private ClientProfile? existingInviteClient;
     private string newName = "", newEmail = "", newPhone = "", newNotes = "", createUserMessage = "";
     private string lastCreatedEmail = "", lastCredentialWhatsAppLink = "";
     private double newStartWeight = 70, newTargetWeight = 65, newHeight = 170;
@@ -1482,12 +1492,20 @@
         createUserSuccess = false;
         lastCreatedEmail = "";
         lastCredentialWhatsAppLink = "";
+        existingInviteClient = null;
         try
         {
             if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail) || string.IsNullOrWhiteSpace(newPhone))
             { createUserMessage = "Name, email and mobile number are required."; return; }
-            if (await UserManager.FindByEmailAsync(newEmail.Trim()) != null)
-            { createUserMessage = "A user with this email already exists."; return; }
+            var existingUser = await UserManager.FindByEmailAsync(newEmail.Trim());
+            if (existingUser != null)
+            {
+                existingInviteClient = clients.FirstOrDefault(client => client.UserId == existingUser.Id);
+                createUserMessage = existingInviteClient != null
+                    ? "This email already belongs to a client account. Open the existing client below instead of creating a duplicate invitation."
+                    : "This email already belongs to an account. A second invitation cannot be created for it.";
+                return;
+            }
             if (await ClinicService.IsPhoneRegisteredAsync(newPhone))
             { createUserMessage = "This mobile number already belongs to an account."; return; }
 
@@ -1499,6 +1517,17 @@
         }
         catch (Exception ex) { createUserMessage = ex.Message; createUserSuccess = false; }
         finally { creatingUser = false; }
+    }
+
+    private async Task OpenExistingInviteClient()
+    {
+        if (existingInviteClient == null) return;
+        showPendingFeeClients = false;
+        clientStatusFilter = "all";
+        searchQuery = "";
+        activeTab = "clients";
+        NavManager.NavigateTo("/admin-dashboard?tab=clients");
+        await InspectClient(existingInviteClient);
     }
 
     private async Task RegenerateInvitation(ClientInvitation current)
