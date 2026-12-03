@@ -70,7 +70,7 @@
             @foreach (var card in BuildStatCards())
             {
                 <button type="button" class="pt-card pt-ov-stat" style="--c: @card.AccentColour"
-                        @onclick='() => NavigateToTab(card.TabTarget)'>
+                        @onclick='async () => { if (card.Label == "Pending Fees") await OpenPendingFees(); else NavigateToTab(card.TabTarget); }'>
                     <span class="pt-ov-stat-icon"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-@card.Icon"></use></svg></span>
                     <span class="pt-ov-stat-value">@card.Value</span>
                     <span class="pt-ov-stat-label">@card.Label</span>
@@ -380,7 +380,7 @@
                     <button type="button" class="@(apptFilter == f.Item1 ? "on" : "")" @onclick="() => apptFilter = f.Item1">@f.Item2</button>
                 }
             </div>
-            <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search appointments" placeholder="Search client" @bind="apptSearch" @bind:event="oninput" /></div>
+            <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search appointments" placeholder="Search client" @bind="apptSearch" /></div>
         </div>
         <div class="pt-card pt-card--flush">
             @if (!shownAppts.Any()) { <p class="pt-ov-empty pt-pad">No appointments in this view.</p> }
@@ -561,12 +561,12 @@
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="UseAppointmentTemplate">Appointment</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="InsertNameToken">Insert name</button>
                     </div>
-                    <div class="pt-field"><label for="campaign-text">Message. Use <code>{{Name}}</code> to personalise.</label><textarea id="campaign-text" class="pt-input" rows="5" @bind="campaignText" @bind:event="oninput"></textarea></div>
+                    <div class="pt-field"><label for="campaign-text">Message. Use <code>{{Name}}</code> to personalise.</label><textarea id="campaign-text" class="pt-input" rows="5" @bind="campaignText"></textarea></div>
                     <div class="pt-hint"><span>@((campaignText ?? "").Length) of 4,096 characters</span><span>The opt-out line is added automatically</span></div>
                 </div>
                 <div class="pt-card pt-form">
                     <div class="pt-step"><em>3</em>Review and send</div>
-                    <div class="pt-send-row">
+                    <div class="pt-send-row" aria-live="polite">
                         <span>@(csvRecipients.Any() ? $"Sending to {recipientStats.Ready} people" : "Add recipients to continue")</span>
                         <div class="pt-row-actions">
                             <button type="button" class="pt-btn" @onclick="PreviewCsvCampaign" disabled="@(!csvRecipients.Any() || sendingCampaign)">Preview all</button>
@@ -576,7 +576,7 @@
                     @if (sendingCampaign)
                     {
                         <div class="pt-progress"><div class="pt-progress-bar" style="width: @(campaignTotal > 0 ? (int)((double)campaignSent / campaignTotal * 100) : 0)%"></div></div>
-                        <div class="pt-hint"><span>@campaignSent of @campaignTotal done@(campaignFailed > 0 ? $" · {campaignFailed} failed" : "")</span></div>
+                        <div class="pt-hint" role="status"><span>@campaignSent of @campaignTotal done@(campaignFailed > 0 ? $" · {campaignFailed} failed" : "")</span></div>
                     }
                     @if (!string.IsNullOrWhiteSpace(campaignSuccessMsg)) { <div class="clinic-alert clinic-alert-info" role="status">@campaignSuccessMsg</div> }
                     @if (!string.IsNullOrWhiteSpace(campaignErrorMsg)) { <div class="clinic-alert clinic-alert-danger" role="alert">@campaignErrorMsg</div> }
@@ -590,9 +590,9 @@
                 @if (campaignPreviews.Any())
                 {
                     <div class="pt-card pt-scroll">
-                        <div class="pt-card-head"><h3>@campaignPreviews.Count personalised messages</h3></div>
+                        <div class="pt-card-head"><h3>@campaignPreviews.Count personalised messages</h3><small>Showing up to 40</small></div>
                         <ul class="pt-rows">
-                            @foreach (var preview in campaignPreviews.Take(500))
+                            @foreach (var preview in campaignPreviews.Take(40))
                             {
                                 <li class="pt-row">
                                     <div class="pt-row-main"><strong>@preview.RecipientName</strong><small>@preview.RecipientPhone</small><small class="pt-pre">@preview.PersonalisedMessage</small></div>
@@ -766,6 +766,7 @@
             <div>
                 <h1 class="pt-ov-title">Clients</h1>
                 <span class="pt-ov-sub">@clients.Count(c => c.IsActive) active · @clients.Count(c => !c.IsActive) inactive</span>
+                @if (showPendingFeeClients) { <span class="pt-ov-sub">Showing clients with unpaid bills (@pendingFeeClientIds.Count)</span> }
             </div>
             <div class="pt-ov-actions">
                 <button type="button" class="pt-ov-act pt-ov-act--primary" @onclick='() => { editingUserId = null; NavigateToTab("add"); }'>
@@ -775,13 +776,17 @@
         </div>
         <div class="pt-split">
             <div class="pt-card pt-dir">
-                <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search clients" placeholder="Search by name or phone" @bind="searchQuery" @bind:event="oninput" /></div>
+                <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search clients" placeholder="Search by name or phone" @bind="searchQuery" /></div>
                 <div class="pt-seg" role="group" aria-label="Status filter">
                     @foreach (var f in new[] { ("active", "Active"), ("inactive", "Inactive"), ("all", "All") })
                     {
                         <button type="button" class="@(clientStatusFilter == f.Item1 ? "on" : "")" @onclick="() => clientStatusFilter = f.Item1">@f.Item2</button>
                     }
                 </div>
+                @if (showPendingFeeClients)
+                {
+                    <button type="button" class="pt-btn pt-btn--sm" @onclick="() => showPendingFeeClients = false">Show all clients</button>
+                }
                 <div class="pt-dir-list">
                     @foreach (var client in FilteredClients)
                     {
@@ -1009,7 +1014,10 @@
     private string bookingNotificationMessage = string.Empty;
     private string bookingNotificationTitle = "New appointment request";
     private DotNetObjectReference<AdminDashboard>? adminNotificationReference;
-    private int todayAttendanceCount, pendingInvoicesCount, pendingBookingsCount;
+    private int todayAttendanceCount, whatsappLogCount, pendingBookingsCount;
+    private decimal pendingInvoicesTotal;
+    private HashSet<string> pendingFeeClientIds = new(StringComparer.Ordinal);
+    private bool showPendingFeeClients;
     private int mealPage = 1;
 
     // Overview-specific state (task 4.1)
@@ -1084,6 +1092,7 @@
     private bool settingsSaveSuccess, settingsTestSuccess, settingsAuthKeyConfigured;
 
     private IEnumerable<ClientProfile> FilteredClients => clients
+        .Where(c => !showPendingFeeClients || pendingFeeClientIds.Contains(c.UserId))
         .Where(c => clientStatusFilter == "all" || (clientStatusFilter == "active" ? c.IsActive : !c.IsActive))
         .Where(c => string.IsNullOrWhiteSpace(searchQuery)
             || (c.User?.FullName ?? "").Contains(searchQuery, StringComparison.OrdinalIgnoreCase)
@@ -1115,7 +1124,18 @@
     {
         var notification = System.Text.Json.JsonSerializer.Deserialize<AdminNotification>(payload,
             new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        if (notification == null || notification.Type is not ("appointment" or "booking")) return;
+        if (notification == null) return;
+
+        if (notification.Type == "payment")
+        {
+            pendingInvoicesTotal = await ClinicService.GetPendingInvoiceTotalAsync();
+            pendingFeeClientIds = (await ClinicService.GetClientsWithPendingInvoicesAsync()).ToHashSet(StringComparer.Ordinal);
+            if (selectedClient != null)
+                selectedClientPayments = await ClinicService.GetClientPaymentsAsync(selectedClient.UserId);
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+        if (notification.Type is not ("appointment" or "booking")) return;
 
         allBookings = await ClinicService.GetAllBookingRequestsAsync();
         allAppointments = await ClinicService.GetAllAppointmentsAsync();
@@ -1150,19 +1170,24 @@
             // Fan-out all data loads in parallel (task 4.2)
             var clientsTask       = ClinicService.GetAllClientsAsync();
             var attendanceTask    = ClinicService.GetAllAttendanceAsync();
-            var whatsappTask      = ClinicService.GetWhatsAppLogsAsync();
+            var whatsappTask      = ClinicService.GetRecentWhatsAppLogsAsync();
+            var whatsappCountTask = ClinicService.GetWhatsAppLogCountAsync();
+            var pendingFeesTask   = ClinicService.GetPendingInvoiceTotalAsync();
+            var pendingFeeClientsTask = ClinicService.GetClientsWithPendingInvoicesAsync();
             var appointmentsTask  = ClinicService.GetAllAppointmentsAsync();
             var bookingsTask      = ClinicService.GetAllBookingRequestsAsync();
 
-            await Task.WhenAll(clientsTask, attendanceTask, whatsappTask, appointmentsTask, bookingsTask);
+            await Task.WhenAll(clientsTask, attendanceTask, whatsappTask, whatsappCountTask, pendingFeesTask, pendingFeeClientsTask, appointmentsTask, bookingsTask);
 
             clients         = clientsTask.Result;
             attendanceLogs  = attendanceTask.Result;
             whatsappLogs    = whatsappTask.Result;
+            whatsappLogCount = whatsappCountTask.Result;
+            pendingInvoicesTotal = pendingFeesTask.Result;
+            pendingFeeClientIds = pendingFeeClientsTask.Result.ToHashSet(StringComparer.Ordinal);
             allAppointments = appointmentsTask.Result;
             allBookings     = bookingsTask.Result;
 
-            pendingInvoicesCount  = (await ClinicService.GetAllPaymentsAsync()).Count(x => !x.IsPaid);
             pendingBookingsCount  = allBookings.Count(b => b.Status == "Pending");
 
             // IST date comparisons (task 4.2)
@@ -1314,8 +1339,8 @@
         } catch (Exception ex) { deleteClientError = ex.Message; showDeleteConfirm = false; }
     }
 
-    private async Task CreateClientInvoice() { if (selectedClient == null || newInvoiceAmount <= 0 || string.IsNullOrWhiteSpace(newInvoiceDesc)) return; await ClinicService.CreateInvoiceAsync(selectedClient.UserId, newInvoiceAmount, newInvoiceDesc); newInvoiceAmount = 0; newInvoiceDesc = ""; await InspectClient(selectedClient); await LoadAdminDataAsync(); }
-    private async Task MarkPaid(int invoiceId) { await ClinicService.MarkInvoiceAsPaidAsync(invoiceId); if (selectedClient != null) await InspectClient(selectedClient); await LoadAdminDataAsync(); }
+    private async Task CreateClientInvoice() { if (selectedClient == null || newInvoiceAmount <= 0 || string.IsNullOrWhiteSpace(newInvoiceDesc)) return; await ClinicService.CreateInvoiceAsync(selectedClient.UserId, newInvoiceAmount, newInvoiceDesc); newInvoiceAmount = 0; newInvoiceDesc = ""; await InspectClient(selectedClient); pendingInvoicesTotal = await ClinicService.GetPendingInvoiceTotalAsync(); pendingFeeClientIds = (await ClinicService.GetClientsWithPendingInvoicesAsync()).ToHashSet(StringComparer.Ordinal); }
+    private async Task MarkPaid(int invoiceId) { await ClinicService.MarkInvoiceAsPaidAsync(invoiceId); if (selectedClient != null) await InspectClient(selectedClient); pendingInvoicesTotal = await ClinicService.GetPendingInvoiceTotalAsync(); pendingFeeClientIds = (await ClinicService.GetClientsWithPendingInvoicesAsync()).ToHashSet(StringComparer.Ordinal); }
 
     private void StartEditUser(ClientProfile client)
     {
@@ -1623,7 +1648,16 @@
         sendingCampaign = true; campaignSent = 0; campaignFailed = 0; campaignTotal = csvRecipients.Count;
         try
         {
-            var progress = new Progress<(int sent, int failed, int total)>(r => { campaignSent = r.sent; campaignFailed = r.failed; campaignTotal = r.total; InvokeAsync(StateHasChanged); });
+            var lastProgressRender = DateTime.UtcNow;
+            var progress = new Progress<(int sent, int failed, int total)>(r =>
+            {
+                campaignSent = r.sent; campaignFailed = r.failed; campaignTotal = r.total;
+                if (r.sent == r.total || r.sent % 10 == 0 || DateTime.UtcNow - lastProgressRender >= TimeSpan.FromMilliseconds(500))
+                {
+                    lastProgressRender = DateTime.UtcNow;
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            });
             var result = await ClinicService.SendCsvWhatsAppCampaignAsync(campaignTemplateLabel, campaignText, csvRecipients, progress);
 
             if (result.Mode != "MSG91")
@@ -1638,7 +1672,11 @@
             {
                 csvRecipients = new(); campaignPreviews = new();
             }
-            await LoadAdminDataAsync();
+            if (result.Sent + result.Simulated > 0)
+            {
+                whatsappLogs = await ClinicService.GetRecentWhatsAppLogsAsync();
+                whatsappLogCount = await ClinicService.GetWhatsAppLogCountAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -1734,8 +1772,8 @@
             new("Active Clients",    clients.Count(c => c.IsActive).ToString(),         "users", "#008d36", "—", "clients"),
             new("Today's Visits",    todayAttendanceCount.ToString(),                    "pulse", "#7c1b68", "—", "visits"),
             new("Pending Bookings",  pendingBookingsCount.ToString(),                    "cal", "#b58900", "—", "bookings"),
-            new("Pending Fees",      $"₹{pendingInvoicesCount}",                        "rupee", "#d6343b", "—", "clients"),
-            new("WhatsApp Sent",     whatsappLogs.Count.ToString(),                      "chat", "#2563eb", "—", "whatsapp"),
+            new("Pending Fees",      $"₹{pendingInvoicesTotal:N0}",                     "rupee", "#d6343b", "—", "clients"),
+            new("WhatsApp Sent",     whatsappLogCount.ToString(),                        "chat", "#2563eb", "—", "whatsapp"),
         };
     }
 
@@ -2025,6 +2063,18 @@
     {
         activeTab = tab;
         NavManager.NavigateTo($"/admin-dashboard?tab={tab}");
+    }
+
+    private async Task OpenPendingFees()
+    {
+        showPendingFeeClients = true;
+        clientStatusFilter = "all";
+        searchQuery = string.Empty;
+        activeTab = "clients";
+        NavManager.NavigateTo("/admin-dashboard?tab=clients");
+        var firstClientWithPendingFees = clients.FirstOrDefault(client => pendingFeeClientIds.Contains(client.UserId));
+        if (firstClientWithPendingFees != null)
+            await InspectClient(firstClientWithPendingFees);
     }
 
     private static string GetGreeting()

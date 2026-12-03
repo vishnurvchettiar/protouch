@@ -930,6 +930,22 @@ public class ClinicService
         return payments;
     }
 
+    public async Task<decimal> GetPendingInvoiceTotalAsync()
+    {
+        return await _db.PaymentNotifications
+            .Where(payment => !payment.IsPaid)
+            .SumAsync(payment => (decimal?)payment.Amount) ?? 0m;
+    }
+
+    public Task<List<string>> GetClientsWithPendingInvoicesAsync()
+    {
+        return _db.PaymentNotifications
+            .Where(payment => !payment.IsPaid)
+            .Select(payment => payment.UserId)
+            .Distinct()
+            .ToListAsync();
+    }
+
     public async Task CreateInvoiceAsync(string userId, decimal amount, string description)
     {
         var invoice = new PaymentNotification
@@ -943,6 +959,9 @@ public class ClinicService
         };
         _db.PaymentNotifications.Add(invoice);
         await _db.SaveChangesAsync();
+        if (_adminNotifications != null)
+            await _adminNotifications.PublishAsync(new AdminNotification(
+                "payment", "Fee updated", "A new invoice was added.", DateTime.UtcNow));
     }
 
     public async Task TriggerPaymentAlertAsync(int invoiceId)
@@ -978,10 +997,13 @@ public class ClinicService
     public async Task MarkInvoiceAsPaidAsync(int invoiceId)
     {
         var invoice = await _db.PaymentNotifications.FindAsync(invoiceId);
-        if (invoice != null)
+        if (invoice != null && !invoice.IsPaid)
         {
             invoice.IsPaid = true;
             await _db.SaveChangesAsync();
+            if (_adminNotifications != null)
+                await _adminNotifications.PublishAsync(new AdminNotification(
+                    "payment", "Fee updated", "An invoice was marked as settled.", DateTime.UtcNow));
         }
     }
 
@@ -1033,6 +1055,16 @@ public class ClinicService
             .OrderByDescending(wl => wl.SentAt)
             .ToListAsync();
     }
+
+    public async Task<List<WhatsAppLog>> GetRecentWhatsAppLogsAsync(int take = 8)
+    {
+        return await _db.WhatsAppLogs
+            .OrderByDescending(log => log.SentAt)
+            .Take(Math.Clamp(take, 1, 50))
+            .ToListAsync();
+    }
+
+    public Task<int> GetWhatsAppLogCountAsync() => _db.WhatsAppLogs.CountAsync();
 
     public async Task LogManualWhatsAppCampaignAsync(string audienceType, string templateText, List<ApplicationUser> recipients)
     {
