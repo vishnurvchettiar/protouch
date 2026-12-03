@@ -7589,6 +7589,11 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 .pt-campaign-list .pt-row-actions { justify-content: flex-start; align-items: flex-start; }
 .pt-campaign-list .pt-ov-pill,
 .pt-campaign-list .badge-clinic { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.pt-invitations { margin-top: 14px; }
+.pt-invitation-list .pt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.pt-invitation-list .pt-row-main { min-width: 0; }
+.pt-invitation-list .pt-row-main small { overflow-wrap: anywhere; }
+.pt-invitation-list .pt-row-actions { justify-content: flex-end; }
 .pt-table-wrap { overflow-x: auto; }
 .pt-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; color: #14281d; }
 .pt-table th { text-align: left; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: #6a8576; font-weight: 600; padding: 10px 14px; background: #f6faf7; border-bottom: 1px solid #e3eee7; white-space: nowrap; }
@@ -7640,6 +7645,8 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 @media (max-width: 640px) {
   .pt-send-row .pt-row-actions { width: 100%; justify-content: stretch; }
   .pt-send-row .pt-row-actions .pt-btn { flex: 1 1 130px; }
+  .pt-invitation-list .pt-row { grid-template-columns: minmax(0, 1fr); }
+  .pt-invitation-list .pt-row-actions { justify-content: flex-start; }
 }
 
 /* Feedback */
