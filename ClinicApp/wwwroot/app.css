@@ -7581,6 +7581,14 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 .pt-row-main strong { display: block; font-size: 0.86rem; color: #14281d; }
 .pt-row-main small { display: block; font-size: 0.76rem; color: #6a8576; }
 .pt-row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pt-campaign-list .pt-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pt-campaign-list .pt-row-main,
+.pt-campaign-list .pt-row-actions { min-width: 0; }
+.pt-campaign-list .pt-row-main strong { overflow-wrap: anywhere; }
+.pt-campaign-list .pt-campaign-date { white-space: nowrap; }
+.pt-campaign-list .pt-row-actions { justify-content: flex-start; align-items: flex-start; }
+.pt-campaign-list .pt-ov-pill,
+.pt-campaign-list .badge-clinic { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .pt-table-wrap { overflow-x: auto; }
 .pt-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; color: #14281d; }
 .pt-table th { text-align: left; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: #6a8576; font-weight: 600; padding: 10px 14px; background: #f6faf7; border-bottom: 1px solid #e3eee7; white-space: nowrap; }

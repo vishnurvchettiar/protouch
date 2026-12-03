@@ -605,7 +605,7 @@
                 <div class="pt-card">
                     <div class="pt-card-head"><h3>Recent campaigns</h3></div>
                     @if (!whatsappLogs.Any()) { <p class="pt-ov-empty">Nothing sent yet.</p> }
-                    <ul class="pt-rows">
+                    <ul class="pt-rows pt-campaign-list">
                         @foreach (var log in whatsappLogs.Take(8))
                         {
                             var badges = WhatsAppLogHelper.GetLogDetailBadges(log.LogDetail);
@@ -614,7 +614,7 @@
                                 <div class="pt-row-main">
                                     <strong>@log.TargetAudience</strong>
                                     <small class="pt-clip">@log.MessageTemplate</small>
-                                    <small>@TimeZoneInfo.ConvertTimeFromUtc(log.SentAt, GetIst()).ToString("dd MMM, hh:mm tt")</small>
+                                    <small class="pt-campaign-date">@TimeZoneInfo.ConvertTimeFromUtc(log.SentAt, GetIst()).ToString("dd MMM yyyy, hh:mm tt")</small>
                                     @foreach (var error in errors.Take(3)) { <small class="pt-err">@error.Recipient: @error.Error</small> }
                                 </div>
                                 <div class="pt-row-actions">
