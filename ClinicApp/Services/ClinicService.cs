@@ -1359,6 +1359,34 @@ public class ClinicService
         return invitation;
     }
 
+    public async Task<List<ClientInvitation>> GetPendingClientInvitationsAsync(int take = 50)
+    {
+        var now = DateTime.UtcNow;
+        var expiredInvitations = await _db.ClientInvitations
+            .Where(invitation => invitation.Status == "Pending" && invitation.ExpiresAtUtc <= now)
+            .ToListAsync();
+        if (expiredInvitations.Count > 0)
+        {
+            _db.ClientInvitations.RemoveRange(expiredInvitations);
+            await _db.SaveChangesAsync();
+        }
+
+        return await _db.ClientInvitations
+            .Where(invitation => invitation.Status == "Pending" && invitation.ExpiresAtUtc > now)
+            .OrderByDescending(invitation => invitation.InvitedAtUtc)
+            .Take(Math.Clamp(take, 1, 100))
+            .ToListAsync();
+    }
+
+    public async Task<bool> DeleteClientInvitationAsync(Guid invitationId)
+    {
+        var invitation = await _db.ClientInvitations.FindAsync(invitationId);
+        if (invitation == null) return false;
+        _db.ClientInvitations.Remove(invitation);
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
     public async Task<ClientInvitation?> GetActiveClientInvitationAsync(Guid id) =>
         await _db.ClientInvitations.FirstOrDefaultAsync(invitation =>
             invitation.Id == id && invitation.Status == "Pending" && invitation.ExpiresAtUtc > DateTime.UtcNow);

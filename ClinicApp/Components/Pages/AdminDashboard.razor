@@ -281,6 +281,43 @@
                 }
             </div>
         </div>
+        <section class="pt-card pt-invitations">
+            <div class="pt-card-head">
+                <div><h3>Active invitations</h3><small>Unused links expire after one hour.</small></div>
+                <button type="button" class="pt-btn pt-btn--sm" @onclick="LoadClientInvitationsAsync" disabled="@loadingInvitations">@(loadingInvitations ? "Refreshing…" : "Refresh")</button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(invitationListError))
+            {
+                <div class="clinic-alert clinic-alert-danger" role="alert">@invitationListError</div>
+            }
+            else if (loadingInvitations && activeInvitations.Count == 0)
+            {
+                <p class="pt-ov-empty">Loading invitations…</p>
+            }
+            else if (activeInvitations.Count == 0)
+            {
+                <p class="pt-ov-empty">No active invitations. New invitations will appear here.</p>
+            }
+            else
+            {
+                <ul class="pt-rows pt-invitation-list">
+                    @foreach (var invitation in activeInvitations)
+                    {
+                        <li class="pt-row">
+                            <div class="pt-row-main">
+                                <strong>@invitation.FullName</strong>
+                                <small>@invitation.Email · +@invitation.PhoneNumber</small>
+                                <small>Invited @TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(invitation.InvitedAtUtc, DateTimeKind.Utc), GetIst()).ToString("dd MMM, hh:mm tt") · @InvitationTimeLeft(invitation)</small>
+                            </div>
+                            <div class="pt-row-actions">
+                                <button type="button" class="pt-btn pt-btn--sm" @onclick="() => RegenerateInvitation(invitation)" disabled="@creatingUser">Regenerate link</button>
+                                <button type="button" class="pt-btn pt-btn--sm pt-btn--dng" @onclick="() => DeleteInvitation(invitation.Id)" disabled="@(creatingUser || deletingInvitationId == invitation.Id)">@(deletingInvitationId == invitation.Id ? "Removing…" : "Remove")</button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
     }
     else if (activeTab == "visits")
     {
@@ -1005,6 +1042,7 @@
     private List<Appointment> allAppointments = new();
     private List<MealSubmission> mealLogs = new();
     private List<BookingRequest> allBookings = new();
+    private List<ClientInvitation> activeInvitations = new();
     private ClientProfile? selectedClient;
     private List<DailyLog> selectedClientLogs = new();
     private List<AttendanceRecord> selectedClientVisits = new();
@@ -1032,6 +1070,8 @@
     private string lastCreatedEmail = "", lastCredentialWhatsAppLink = "";
     private double newStartWeight = 70, newTargetWeight = 65, newHeight = 170;
     private bool creatingUser, createUserSuccess;
+    private bool loadingInvitations;
+    private string invitationListError = "";
 
     // WhatsApp
     private string campaignText = "Hello {{Name}}, this is ProTouch Physio - Slimming Clinic. Please remember to update your daily weight and diet check today.";
@@ -1109,6 +1149,7 @@
 
         await LoadAdminDataAsync();
         await LoadSettingsAsync();
+        await LoadClientInvitationsAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -1376,6 +1417,63 @@
         } finally { creatingUser = false; }
     }
 
+    private async Task LoadClientInvitationsAsync()
+    {
+        loadingInvitations = true;
+        invitationListError = "";
+        try { activeInvitations = await ClinicService.GetPendingClientInvitationsAsync(); }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not load active client invitations.");
+            invitationListError = "Could not load invitations. Try refreshing the list.";
+        }
+        finally { loadingInvitations = false; }
+    }
+
+    private static string InvitationTimeLeft(ClientInvitation invitation)
+    {
+        var minutes = (int)Math.Ceiling((invitation.ExpiresAtUtc - DateTime.UtcNow).TotalMinutes);
+        return minutes <= 1 ? "Expires in under a minute" : $"Expires in {minutes} min";
+    }
+
+    private void SetInvitationDeliveryLink(ClientInvitation invitation)
+    {
+        var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
+        lastCreatedEmail = invitation.Email;
+        lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(invitation.PhoneNumber,
+            $"Hello {invitation.FullName}, ProTouch has invited you to activate your client account. Open this secure link and set your password: {activationUrl}");
+    }
+
+    private async Task SendInvitationEmailAsync(ClientInvitation invitation)
+    {
+        if (string.IsNullOrWhiteSpace(Configuration["Smtp:Host"]))
+        {
+            createUserMessage = "Invitation created. Email is not configured, so send the activation link via WhatsApp.";
+            createUserSuccess = false;
+            return;
+        }
+
+        createUserMessage = "Invitation created. Sending the activation email…";
+        try
+        {
+            var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
+            await InvitationEmailSender.SendActivationLinkAsync(invitation.Email, activationUrl);
+            createUserMessage = "Invitation created and activation link emailed to the client.";
+            createUserSuccess = true;
+        }
+        catch (OperationCanceledException)
+        {
+            createUserMessage = "Invitation created, but the email timed out. Use the WhatsApp link to send it, then check the SMTP settings.";
+            createUserSuccess = false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Invitation was created, but activation email delivery failed.");
+            createUserMessage = "Invitation created, but the email could not be sent. Use the WhatsApp link to send it, then check the SMTP settings.";
+            createUserSuccess = false;
+        }
+    }
+
     private async Task CreateClientInvitation()
     {
         if (creatingUser) return;
@@ -1384,40 +1482,70 @@
         createUserSuccess = false;
         lastCreatedEmail = "";
         lastCredentialWhatsAppLink = "";
-        try {
-            if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail) || string.IsNullOrWhiteSpace(newPhone)) { createUserMessage = "Name, email and mobile number are required."; createUserSuccess = false; return; }
-            if (await UserManager.FindByEmailAsync(newEmail.Trim()) != null) { createUserMessage = "A user with this email already exists."; createUserSuccess = false; return; }
-            if (await ClinicService.IsPhoneRegisteredAsync(newPhone)) { createUserMessage = "This mobile number already belongs to an account."; createUserSuccess = false; return; }
+        try
+        {
+            if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail) || string.IsNullOrWhiteSpace(newPhone))
+            { createUserMessage = "Name, email and mobile number are required."; return; }
+            if (await UserManager.FindByEmailAsync(newEmail.Trim()) != null)
+            { createUserMessage = "A user with this email already exists."; return; }
+            if (await ClinicService.IsPhoneRegisteredAsync(newPhone))
+            { createUserMessage = "This mobile number already belongs to an account."; return; }
+
             var invitation = await ClinicService.CreateClientInvitationAsync(newName, newEmail, newPhone, newStartWeight, newTargetWeight, newHeight, newNotes);
-            var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
-            lastCreatedEmail = newEmail.Trim();
-            lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(newPhone, $"Hello {newName.Trim()}, ProTouch has invited you to activate your client account. Open this secure link and set your password: {activationUrl}");
+            SetInvitationDeliveryLink(invitation);
             newName = newEmail = newPhone = newNotes = ""; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
-            if (!string.IsNullOrWhiteSpace(Configuration["Smtp:Host"]))
-            {
-                createUserMessage = "Invitation created. Sending the activation email…";
-                try
-                {
-                    await InvitationEmailSender.SendActivationLinkAsync(lastCreatedEmail, activationUrl);
-                    createUserMessage = "Invitation created and activation link emailed to the client.";
-                    createUserSuccess = true;
-                }
-                catch (OperationCanceledException)
-                {
-                    createUserMessage = "Invitation created, but the email timed out. Use the WhatsApp link to send it, then check the SMTP settings.";
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Invitation was created, but activation email delivery failed.");
-                    createUserMessage = "Invitation created, but the email could not be sent. Use the WhatsApp link to send it, then check the SMTP settings.";
-                }
-            }
-            else
-            {
-                createUserMessage = "Invitation created. Email is not configured, so send the activation link to the client manually."; createUserSuccess = false;
-            }
-        } catch (Exception ex) { createUserMessage = ex.Message; createUserSuccess = false; }
+            await LoadClientInvitationsAsync();
+            await SendInvitationEmailAsync(invitation);
+        }
+        catch (Exception ex) { createUserMessage = ex.Message; createUserSuccess = false; }
         finally { creatingUser = false; }
+    }
+
+    private async Task RegenerateInvitation(ClientInvitation current)
+    {
+        if (creatingUser) return;
+        creatingUser = true;
+        createUserSuccess = false;
+        try
+        {
+            var replacement = await ClinicService.CreateClientInvitationAsync(current.FullName, current.Email, current.PhoneNumber,
+                current.StartWeight, current.TargetWeight, current.Height, current.DoctorNotes);
+            SetInvitationDeliveryLink(replacement);
+            await LoadClientInvitationsAsync();
+            await SendInvitationEmailAsync(replacement);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not regenerate client invitation {InvitationId}.", current.Id);
+            createUserMessage = "Could not regenerate this invitation. Refresh the list and try again.";
+            createUserSuccess = false;
+        }
+        finally { creatingUser = false; }
+    }
+
+    private Guid? deletingInvitationId;
+    private async Task DeleteInvitation(Guid invitationId)
+    {
+        if (creatingUser || deletingInvitationId.HasValue) return;
+        deletingInvitationId = invitationId;
+        invitationListError = "";
+        try
+        {
+            await ClinicService.DeleteClientInvitationAsync(invitationId);
+            var removedEmail = activeInvitations.FirstOrDefault(invitation => invitation.Id == invitationId)?.Email;
+            activeInvitations.RemoveAll(invitation => invitation.Id == invitationId);
+            if (string.Equals(lastCreatedEmail, removedEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                lastCreatedEmail = "";
+                lastCredentialWhatsAppLink = "";
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not remove client invitation {InvitationId}.", invitationId);
+            invitationListError = "Could not remove the invitation. Refresh the list and try again.";
+        }
+        finally { deletingInvitationId = null; }
     }
 
     // Visit CRUD (Task 9.1)
