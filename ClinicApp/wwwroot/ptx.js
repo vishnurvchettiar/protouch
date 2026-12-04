@@ -395,7 +395,7 @@
                 dim.setAttribute('aria-hidden', 'true');
                 c.appendChild(dim);
                 var st = { trigger: cs[i + 1], start: 'top 75%', end: 'top 22%', scrub: true };
-                G.to(c, { scale: .94 - (cs.length - i) * .005, ease: 'none', scrollTrigger: st });
+                G.to(c, { scale: .94, ease: 'none', scrollTrigger: st });
                 G.to(dim, { opacity: .5, ease: 'none', scrollTrigger: st });
             });
             cs.forEach(function (c) {
