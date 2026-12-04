@@ -8,11 +8,11 @@ ASP.NET Core 9 / Blazor Server clinic management portal.
 - Real profile-photo upload and meal-photo upload to `wwwroot/uploads`.
 - Daily check-in focused on weight, meal photo and diet/activity notes. Calorie/macro UI has been removed.
 - Admin client directory, client inspector, visit check-in/out and billing.
-- Invite-only client onboarding. Clients activate from a time-limited invitation after verifying their mobile number and choosing a password.
+- Invite-only client onboarding. Clients activate from a time-limited invitation link and choose a password.
 - WhatsApp-first communication center with audience filters and prefilled `wa.me` links for each recipient.
 - Fee reminder, diet reminder and appointment reminder templates.
 - WhatsApp activity log. Manual mode does not silently send messages; each message is opened in WhatsApp for the clinic operator to review/send.
-- MSG91 integration for SMS OTPs and approved-template WhatsApp campaigns.
+- MSG91 integration for approved-template WhatsApp campaigns.
 - `ProTouch.sln` is included.
 
 ## Public site design
@@ -52,7 +52,7 @@ Change all demo passwords before production use.
 Set these values in the Admin dashboard's **Settings → MSG91 messaging** section (or as environment configuration):
 
 - `MSG91:AuthKey`
-- `MSG91:OtpTemplateId` — an approved SMS template containing `##OTP##`
+- `MSG91:OtpTemplateId` — approved OTP template ID (with the DLT template and sender setup required for Indian SMS)
 - `MSG91:WhatsAppIntegratedNumber` — your connected WhatsApp Business number with country code
 - `MSG91:WhatsAppTemplateName`
 - `MSG91:WhatsAppTemplateLanguage` (usually `en`)
@@ -60,7 +60,7 @@ Set these values in the Admin dashboard's **Settings → MSG91 messaging** secti
 
 Choose **MSG91 (live)** and save. Keep the mode on **Test (simulated)** until the MSG91 settings and approved templates are ready.
 
-The OTP endpoint sends SMS through MSG91. The admin WhatsApp center sends approved MSG91 templates in batches of up to 100 recipients; configure the WhatsApp template with a single body variable for the personalized campaign message. WhatsApp template approval and an integrated WhatsApp Business number are required by MSG91 before live delivery.
+The admin WhatsApp center sends approved MSG91 templates in batches of up to 100 recipients; configure the campaign template with a single body variable for the personalized message. WhatsApp template approval and an integrated WhatsApp Business number are required by MSG91 before live delivery. Phone OTPs are sent through MSG91 using the configured OTP template. For Indian SMS, configure MSG91 with the required DLT-linked template and sender ID. Account recovery can use the registered phone OTP flow.
 
 ## Run
 

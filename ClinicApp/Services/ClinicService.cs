@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Net;
 using ClinicApp.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -27,12 +28,41 @@ public record OtpVerifyResult(bool Ok, string? Error, int AttemptsLeft);
 
 public class ClinicService
 {
-    private static readonly HttpClient MessagingHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient MessagingHttp = CreateMessagingHttpClient();
     private readonly ApplicationDbContext _db;
     private readonly IConfiguration _config;
     private readonly IFileStorage? _fileStorage;
     private readonly ILogger<ClinicService> _logger;
     private readonly AdminNotificationService? _adminNotifications;
+
+    private static HttpClient CreateMessagingHttpClient()
+    {
+        var handler = new HttpClientHandler();
+        // Fixie supplies the HTTP/S proxy URL as FIXIE_URL. Keep supporting the
+        // earlier QuotaGuard variable for existing deployments during migration.
+        var proxyUrl = Environment.GetEnvironmentVariable("FIXIE_URL");
+        if (string.IsNullOrWhiteSpace(proxyUrl))
+            proxyUrl = Environment.GetEnvironmentVariable("QUOTAGUARDSTATIC_URL");
+        if (!string.IsNullOrWhiteSpace(proxyUrl))
+        {
+            if (!Uri.TryCreate(proxyUrl, UriKind.Absolute, out var proxyUri) || string.IsNullOrWhiteSpace(proxyUri.UserInfo))
+                throw new InvalidOperationException("FIXIE_URL must be the authenticated HTTP proxy URL from Fixie.");
+
+            var credentials = proxyUri.UserInfo.Split(':', 2);
+            if (credentials.Length != 2)
+                throw new InvalidOperationException("FIXIE_URL must include the proxy username and password.");
+
+            handler.Proxy = new WebProxy(proxyUri.GetLeftPart(UriPartial.Authority))
+            {
+                Credentials = new System.Net.NetworkCredential(
+                    Uri.UnescapeDataString(credentials[0]),
+                    Uri.UnescapeDataString(credentials[1]))
+            };
+            handler.UseProxy = true;
+        }
+
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+    }
 
     // ==========================================
     // Task 2.1: IST timezone helper (cross-platform)
@@ -85,7 +115,7 @@ public class ClinicService
     public async Task<string?> GetSettingAsync(string key)
     {
         var s = await _db.Settings.FirstOrDefaultAsync(st => st.Key == key);
-        return s?.Value;
+        return !string.IsNullOrWhiteSpace(s?.Value) ? s.Value : _config[key];
     }
 
     private string GetMsg91Setting(string name)
@@ -95,6 +125,9 @@ public class ClinicService
         return (!string.IsNullOrWhiteSpace(saved) ? saved : _config[key] ?? string.Empty).Trim();
     }
 
+    /// <summary>Reports whether the MSG91 key exists without returning the secret to the UI.</summary>
+    public bool HasMsg91AuthKey() => !string.IsNullOrWhiteSpace(GetMsg91Setting("AuthKey"));
+
     private (string AuthKey, string OtpTemplateId, string WhatsAppNumber, string WhatsAppTemplate, string WhatsAppLanguage) GetMsg91Config()
     {
         return (GetMsg91Setting("AuthKey"), GetMsg91Setting("OtpTemplateId"), GetMsg91Setting("WhatsAppIntegratedNumber"),
@@ -103,8 +136,14 @@ public class ClinicService
 
     private static string Msg91InternationalPhone(string? raw)
     {
-        var canonical = CanonicalPhone(raw);
-        return canonical == null ? throw new ArgumentException("Enter a valid mobile number with country code.", nameof(raw)) : canonical;
+        var number = new string((raw ?? string.Empty).Where(c => c is >= '0' and <= '9').ToArray());
+        if (number.StartsWith("00", StringComparison.Ordinal)) number = number[2..];
+        // ProTouch client numbers are Indian local numbers; MSG91's integrated WhatsApp
+        // sender can be international, so preserve its country code in E.164 digits.
+        if (number.Length == 10) number = "91" + number;
+        if (number.Length is < 8 or > 15 || number[0] == '0')
+            throw new ArgumentException("Enter a valid mobile number with country code.", nameof(raw));
+        return number;
     }
 
     private async Task SendMsg91OtpAsync(string mobile, string otp)
@@ -156,7 +195,11 @@ public class ClinicService
         using var response = await MessagingHttp.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode || !IsMsg91Success(body))
-            throw new InvalidOperationException($"MSG91 WhatsApp send failed (HTTP {(int)response.StatusCode}). Check the approved template, integrated number and account status.");
+        {
+            var detail = string.IsNullOrWhiteSpace(body) ? response.ReasonPhrase : body.Trim();
+            if (detail?.Length > 800) detail = detail[..800] + "…";
+            throw new InvalidOperationException($"MSG91 WhatsApp send failed (HTTP {(int)response.StatusCode}): {detail}");
+        }
     }
 
     private static bool IsMsg91Success(string body)
@@ -1153,7 +1196,8 @@ public class ClinicService
             }
         }
 
-        var status = failed > 0 ? $"Partial ({failed} failed)"
+        var status = failed > 0 && sent + simulated == 0 ? $"Failed ({failed} failed)"
+                   : failed > 0 ? $"Partial ({failed} failed)"
                    : mode == "MSG91" ? "Bulk campaign queued with MSG91"
                    : "Bulk campaign simulated";
         _db.WhatsAppLogs.Add(new WhatsAppLog
@@ -1237,28 +1281,42 @@ public class ClinicService
         var canonicalPhone = CanonicalPhone(phone) ?? throw new ArgumentException("Enter a valid 10-digit mobile number.", nameof(phone));
         var canonicalEmail = email.Trim();
         var now = DateTime.UtcNow;
+
+        // Expired pending records cannot be used and should not accumulate.
+        var expiredInvitations = await _db.ClientInvitations
+            .Where(invitation => invitation.Status == "Pending" && invitation.ExpiresAtUtc <= now)
+            .ToListAsync();
+        if (expiredInvitations.Count > 0)
+            _db.ClientInvitations.RemoveRange(expiredInvitations);
+
         var pendingEmail = await _db.ClientInvitations.FirstOrDefaultAsync(invitation =>
             invitation.Email == canonicalEmail && invitation.Status == "Pending" && invitation.ExpiresAtUtc > now);
         if (pendingEmail != null && pendingEmail.PhoneNumber != canonicalPhone)
             throw new InvalidOperationException("An active invitation already uses this email address.");
 
-        var invitation = await _db.ClientInvitations.FirstOrDefaultAsync(item =>
-            item.PhoneNumber == canonicalPhone && item.Status == "Pending" && item.ExpiresAtUtc > now);
-        if (invitation == null)
-        {
-            invitation = new ClientInvitation { PhoneNumber = canonicalPhone };
-            _db.ClientInvitations.Add(invitation);
-        }
+        // Replace every pending link for this recipient with a new ID. The old
+        // URL therefore stays invalid even when an invite is regenerated early.
+        var previousInvitations = await _db.ClientInvitations
+            .Where(invitation => invitation.Status == "Pending" &&
+                (invitation.PhoneNumber == canonicalPhone || invitation.Email == canonicalEmail))
+            .ToListAsync();
+        if (previousInvitations.Count > 0)
+            _db.ClientInvitations.RemoveRange(previousInvitations);
 
-        invitation.FullName = fullName.Trim();
-        invitation.Email = canonicalEmail;
-        invitation.StartWeight = startWeight;
-        invitation.TargetWeight = targetWeight;
-        invitation.Height = height;
-        invitation.DoctorNotes = (doctorNotes ?? string.Empty).Trim();
-        invitation.Status = "Pending";
-        invitation.InvitedAtUtc = now;
-        invitation.ExpiresAtUtc = now.AddDays(7);
+        var invitation = new ClientInvitation
+        {
+            FullName = fullName.Trim(),
+            Email = canonicalEmail,
+            PhoneNumber = canonicalPhone,
+            StartWeight = startWeight,
+            TargetWeight = targetWeight,
+            Height = height,
+            DoctorNotes = (doctorNotes ?? string.Empty).Trim(),
+            Status = "Pending",
+            InvitedAtUtc = now,
+            ExpiresAtUtc = now.AddHours(1)
+        };
+        _db.ClientInvitations.Add(invitation);
         await _db.SaveChangesAsync();
         return invitation;
     }

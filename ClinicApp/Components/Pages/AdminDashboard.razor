@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Identity
 @implements IAsyncDisposable
+@using ClinicApp.Components.Account
 @using ClinicApp.Data
 @using ClinicApp.Services
 @attribute [Authorize(Roles = "Admin")]
@@ -9,6 +10,8 @@
 @inject ClinicService ClinicService
 @inject DietPlanDocumentService DietPlanDocuments
 @inject UserManager<ApplicationUser> UserManager
+@inject IClientInvitationEmailSender InvitationEmailSender
+@inject IConfiguration Configuration
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager NavManager
 @inject ILogger<AdminDashboard> _logger
@@ -222,7 +225,7 @@
         <div class="pt-ov-head">
             <div>
                 <h1 class="pt-ov-title">@(editingUserId == null ? "Invite client" : "Edit user")</h1>
-                <span class="pt-ov-sub">@(editingUserId == null ? "Send a secure activation link; clients set their own password" : "Update this person's details")</span>
+                        <span class="pt-ov-sub">@(editingUserId == null ? "Send a secure activation link; clients set their own password. Links expire after 1 hour." : "Update this person's details")</span>
             </div>
             @if (editingUserId != null)
             {
@@ -235,7 +238,7 @@
                     <div class="pt-field"><label for="nu-name">Full name</label><input id="nu-name" class="pt-input" @bind="newName" /></div>
                     @if (editingUserId != null) { <div class="pt-field"><label>Role</label><input class="pt-input" value="Client" disabled /></div> }
                     <div class="pt-field"><label for="nu-email">Email / username</label><input id="nu-email" class="pt-input" type="email" @bind="newEmail" disabled="@(editingUserId != null)" /></div>
-                    <div class="pt-field"><label for="nu-phone">Mobile number (OTP and WhatsApp)</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="98765 43210" required /></div>
+                    <div class="pt-field"><label for="nu-phone">Mobile number (WhatsApp)</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="98765 43210" required /></div>
                 </div>
                 @if (editingUserId == null)
                 {
@@ -265,13 +268,14 @@
                     <span class="pt-ov-status pt-ov-status--ok">Client</span>
                     <p>Sees their own dashboard, logs weight and meals, books appointments and reads their diet plan.</p>
                     <span class="pt-ov-status pt-ov-status--info">Invite-only</span>
-                    <p>Clients activate through their invited mobile number and choose a password after OTP verification.</p>
+                    <p>Clients activate through their invitation link and choose a password.</p>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(lastCreatedEmail))
                 {
                     <div class="pt-created">
                         <h4>Invitation ready</h4>
                         <div class="credential-row"><span>Client</span><strong>@lastCreatedEmail</strong></div>
+                        <small class="pt-ov-sub">This link expires in 1 hour. Creating another invitation invalidates the previous link.</small>
                         @if (!string.IsNullOrWhiteSpace(lastCredentialWhatsAppLink)) { <a class="pt-btn pt-btn--pri" target="_blank" rel="noopener" href="@lastCredentialWhatsAppLink">Send activation link via WhatsApp</a> }
                     </div>
                 }
@@ -552,6 +556,7 @@
                 <div class="pt-card pt-form">
                     <div class="pt-step"><em>2</em>Write the message</div>
                     <div class="pt-toolbar pt-toolbar--tight">
+                        <button type="button" class="pt-btn pt-btn--sm" @onclick="UseFeeTemplate">Fee reminder</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="UseDietTemplate">Diet reminder</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="UseAppointmentTemplate">Appointment</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="InsertNameToken">Insert name</button>
@@ -604,11 +609,13 @@
                         @foreach (var log in whatsappLogs.Take(8))
                         {
                             var badges = WhatsAppLogHelper.GetLogDetailBadges(log.LogDetail);
+                            var errors = WhatsAppLogHelper.GetLogDetailErrors(log.LogDetail);
                             <li class="pt-row">
                                 <div class="pt-row-main">
                                     <strong>@log.TargetAudience</strong>
                                     <small class="pt-clip">@log.MessageTemplate</small>
                                     <small>@TimeZoneInfo.ConvertTimeFromUtc(log.SentAt, GetIst()).ToString("dd MMM, hh:mm tt")</small>
+                                    @foreach (var error in errors.Take(3)) { <small class="pt-err">@error.Recipient: @error.Error</small> }
                                 </div>
                                 <div class="pt-row-actions">
                                     <span class="pt-ov-pill">@log.Status · @log.RecipientCount</span>
@@ -727,9 +734,9 @@
                     <small class="pt-muted">Test mode records messages without sending. MSG91 sends SMS OTPs and approved WhatsApp templates.</small>
                 </div>
                 <div class="pt-grid2">
-                    <div class="pt-field"><label for="s-authkey">MSG91 Auth Key</label><input id="s-authkey" class="pt-input" type="password" autocomplete="off" @bind="settingsAuthKey" placeholder="MSG91 Auth Key" /></div>
-                    <div class="pt-field"><label for="s-otp-template">SMS OTP template ID</label><input id="s-otp-template" class="pt-input" @bind="settingsOtpTemplateId" placeholder="Approved MSG91 SMS OTP template ID" /></div>
-                    <div class="pt-field"><label for="s-wa-number">Integrated WhatsApp number</label><input id="s-wa-number" class="pt-input" @bind="settingsWhatsAppNumber" placeholder="91XXXXXXXXXX" /></div>
+                    <div class="pt-field"><label for="s-authkey">MSG91 Auth Key</label><input id="s-authkey" class="pt-input" type="password" autocomplete="new-password" @bind="settingsAuthKey" placeholder="@(settingsAuthKeyConfigured ? "Saved — enter a new key to replace" : "Paste your MSG91 Auth Key")" /><small class="pt-muted">@(settingsAuthKeyConfigured ? "A key is configured. It is never shown here; leave blank to keep it." : "Required to send SMS OTPs and WhatsApp messages.")</small></div>
+                    <div class="pt-field"><label for="s-otp-template">SMS OTP template ID</label><input id="s-otp-template" class="pt-input" @bind="settingsOtpTemplateId" placeholder="Approved MSG91 OTP template ID" /><small class="pt-muted">In India, SMS OTP delivery requires an approved DLT-linked MSG91 template.</small></div>
+                    <div class="pt-field"><label for="s-wa-number">Integrated WhatsApp number</label><input id="s-wa-number" class="pt-input" @bind="settingsWhatsAppNumber" placeholder="+15558441427" /></div>
                     <div class="pt-field"><label for="s-wa-template">Approved WhatsApp template name</label><input id="s-wa-template" class="pt-input" @bind="settingsWhatsAppTemplate" placeholder="protouch_campaign" /></div>
                     <div class="pt-field"><label for="s-wa-language">Template language code</label><input id="s-wa-language" class="pt-input" @bind="settingsWhatsAppLanguage" placeholder="en" /></div>
                     <div class="pt-field"><label for="s-clinic">Clinic number for test messages</label><input id="s-clinic" class="pt-input" @bind="settingsClinicNum" placeholder="+919028027888" /></div>
@@ -745,9 +752,9 @@
             <details class="pt-card pt-guide">
                 <summary>MSG91 setup guide</summary>
                 <ol>
-                    <li>In MSG91, copy your Auth Key and create an approved SMS OTP template containing the <code>##OTP##</code> variable.</li>
-                    <li>Connect your WhatsApp Business number in MSG91 and get an approved template with one body placeholder, such as <code>ProTouch update: {{1}}</code>.</li>
-                    <li>Enter the SMS template ID, WhatsApp integrated number, WhatsApp template name and language here.</li>
+                    <li>In MSG91, create an approved OTP SMS template containing <code>##OTP##</code>, linked to the required DLT template and sender ID for India.</li>
+                    <li>Use the created English WhatsApp template <code>protouch_campaign</code>, with one numbered body variable (<code>{{1}}</code>).</li>
+                    <li>Enter the OTP template ID, WhatsApp integrated number, approved template name and language here.</li>
                     <li>Choose <strong>MSG91 (live)</strong>, save, then use <strong>Send test message</strong>.</li>
                 </ol>
             </details>
@@ -1074,7 +1081,7 @@
     private string settingsMode = "Mock";
     private string settingsAuthKey = "", settingsOtpTemplateId = "", settingsWhatsAppNumber = "", settingsWhatsAppTemplate = "", settingsWhatsAppLanguage = "en", settingsClinicNum = "";
     private string settingsSaveMsg = "", settingsTestMsg = "";
-    private bool settingsSaveSuccess, settingsTestSuccess;
+    private bool settingsSaveSuccess, settingsTestSuccess, settingsAuthKeyConfigured;
 
     private IEnumerable<ClientProfile> FilteredClients => clients
         .Where(c => clientStatusFilter == "all" || (clientStatusFilter == "active" ? c.IsActive : !c.IsActive))
@@ -1354,8 +1361,16 @@
             var invitation = await ClinicService.CreateClientInvitationAsync(newName, newEmail, newPhone, newStartWeight, newTargetWeight, newHeight, newNotes);
             var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
             lastCreatedEmail = newName.Trim();
-            lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(newPhone, $"Hello {newName.Trim()}, ProTouch has invited you to activate your client account. Open this secure link and verify your mobile number: {activationUrl}");
-            createUserMessage = "Invitation created. Send the activation link to the client."; createUserSuccess = true;
+            lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(newPhone, $"Hello {newName.Trim()}, ProTouch has invited you to activate your client account. Open this secure link and set your password: {activationUrl}");
+            if (!string.IsNullOrWhiteSpace(Configuration["Smtp:Host"]))
+            {
+                await InvitationEmailSender.SendActivationLinkAsync(newEmail.Trim(), activationUrl);
+                createUserMessage = "Invitation created and activation link emailed to the client."; createUserSuccess = true;
+            }
+            else
+            {
+                createUserMessage = "Invitation created. Email is not configured, so send the activation link to the client manually."; createUserSuccess = false;
+            }
             newName = newEmail = newPhone = newNotes = ""; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
         } catch (Exception ex) { createUserMessage = ex.Message; createUserSuccess = false; }
         finally { creatingUser = false; }
@@ -1446,7 +1461,8 @@
     private async Task LoadSettingsAsync()
     {
         settingsMode = (await ClinicService.GetSettingAsync("WhatsApp:Mode")) == "MSG91" ? "MSG91" : "Mock";
-        settingsAuthKey = await ClinicService.GetSettingAsync("MSG91:AuthKey") ?? "";
+        settingsAuthKey = "";
+        settingsAuthKeyConfigured = ClinicService.HasMsg91AuthKey();
         settingsOtpTemplateId = await ClinicService.GetSettingAsync("MSG91:OtpTemplateId") ?? "";
         settingsWhatsAppNumber = await ClinicService.GetSettingAsync("MSG91:WhatsAppIntegratedNumber") ?? "";
         settingsWhatsAppTemplate = await ClinicService.GetSettingAsync("MSG91:WhatsAppTemplateName") ?? "";
@@ -1460,24 +1476,45 @@
     private async Task SaveSettingsAsync()
     {
         settingsSaveMsg = "";
+        if (settingsBulkDelay < 100 || settingsBulkDelay > 60000)
+        {
+            settingsSaveMsg = "The pause between messages must be between 100 and 60,000 ms.";
+            settingsSaveSuccess = false;
+            StateHasChanged();
+            return;
+        }
+        if (settingsMode == "MSG91")
+        {
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(settingsAuthKey) && !settingsAuthKeyConfigured) missing.Add("Auth Key");
+            if (string.IsNullOrWhiteSpace(settingsOtpTemplateId)) missing.Add("SMS OTP template ID");
+            if (string.IsNullOrWhiteSpace(settingsWhatsAppNumber)) missing.Add("integrated WhatsApp number");
+            if (string.IsNullOrWhiteSpace(settingsWhatsAppTemplate)) missing.Add("WhatsApp template name");
+            if (string.IsNullOrWhiteSpace(settingsClinicNum)) missing.Add("clinic test number");
+            if (missing.Count > 0)
+            {
+                settingsSaveMsg = "Complete these MSG91 settings before enabling live mode: " + string.Join(", ", missing) + ".";
+                settingsSaveSuccess = false;
+                StateHasChanged();
+                return;
+            }
+        }
         try
         {
-            await ClinicService.SetSettingAsync("WhatsApp:Mode", settingsMode);
-            await ClinicService.SetSettingAsync("MSG91:AuthKey", settingsAuthKey);
+            if (!string.IsNullOrWhiteSpace(settingsAuthKey))
+            {
+                await ClinicService.SetSettingAsync("MSG91:AuthKey", settingsAuthKey.Trim());
+                settingsAuthKey = "";
+                settingsAuthKeyConfigured = true;
+            }
             await ClinicService.SetSettingAsync("MSG91:OtpTemplateId", settingsOtpTemplateId);
             await ClinicService.SetSettingAsync("MSG91:WhatsAppIntegratedNumber", settingsWhatsAppNumber);
             await ClinicService.SetSettingAsync("MSG91:WhatsAppTemplateName", settingsWhatsAppTemplate);
             await ClinicService.SetSettingAsync("MSG91:WhatsAppTemplateLanguage", settingsWhatsAppLanguage);
             await ClinicService.SetSettingAsync("WhatsApp:ClinicNumber", settingsClinicNum);
-            if (settingsBulkDelay < 100 || settingsBulkDelay > 60000)
-            {
-                settingsSaveMsg = "The pause between messages must be between 100 and 60,000 ms.";
-                settingsSaveSuccess = false;
-                StateHasChanged();
-                return;
-            }
             await ClinicService.SetSettingAsync("WhatsApp:BulkDelayMs", settingsBulkDelay.ToString());
             await ClinicService.SetSettingAsync("WhatsApp:OptOutFooter", settingsOptOut ?? "");
+            await ClinicService.SetSettingAsync("WhatsApp:Mode", settingsMode);
             settingsSaveMsg = "Settings saved successfully.";
             settingsSaveSuccess = true;
         }
@@ -1493,6 +1530,14 @@
     private async Task TestMsg91ConnectionAsync()
     {
         settingsTestMsg = "";
+        await SaveSettingsAsync();
+        if (!settingsSaveSuccess)
+        {
+            settingsTestMsg = settingsSaveMsg;
+            settingsTestSuccess = false;
+            StateHasChanged();
+            return;
+        }
         try
         {
             if (string.IsNullOrWhiteSpace(settingsClinicNum))
@@ -1579,7 +1624,7 @@
         try
         {
             var progress = new Progress<(int sent, int failed, int total)>(r => { campaignSent = r.sent; campaignFailed = r.failed; campaignTotal = r.total; InvokeAsync(StateHasChanged); });
-            var result = await ClinicService.SendCsvWhatsAppCampaignAsync("CSV broadcast", campaignText, csvRecipients, progress);
+            var result = await ClinicService.SendCsvWhatsAppCampaignAsync(campaignTemplateLabel, campaignText, csvRecipients, progress);
 
             if (result.Mode != "MSG91")
                 campaignSuccessMsg = $"Test run only: {result.Simulated} messages were simulated and nothing was sent. Switch WhatsApp mode to MSG91 in Settings to send for real.";
@@ -1603,7 +1648,9 @@
         finally { sendingCampaign = false; }
     }
 
-    private void UseDietTemplate() => campaignText = "Hello {{Name}}, this is your ProTouch Physio - Slimming Clinic diet reminder. Please follow your prescribed diet plan and update today's morning weight.";
+    private string campaignTemplateLabel = "CSV broadcast";
+    private void UseFeeTemplate() { campaignTemplateLabel = "Fee reminder"; campaignText = "Hello {{Name}}, this is a friendly reminder from ProTouch Physio - Slimming Clinic to check any pending clinic fees. Please contact us if you have already paid."; }
+    private void UseDietTemplate() { campaignTemplateLabel = "Diet reminder"; campaignText = "Hello {{Name}}, this is your ProTouch Physio - Slimming Clinic diet reminder. Please follow your prescribed diet plan and update today's morning weight."; }
 
     // Diet Plan Panel methods (Requirements 9, 10, 11)
     private void OpenDietPanel()
@@ -1932,7 +1979,7 @@
         return (campaignText ?? "").Replace("{{Name}}", name).Replace("{Name}", name);
     }
 
-    private void UseAppointmentTemplate() => campaignText = "Hello {{Name}}, a reminder about your appointment at ProTouch Physio - Slimming Clinic. Please reply to confirm.";
+    private void UseAppointmentTemplate() { campaignTemplateLabel = "Appointment reminder"; campaignText = "Hello {{Name}}, a reminder about your appointment at ProTouch Physio - Slimming Clinic. Please reply to confirm."; }
     private void InsertNameToken() => campaignText = (campaignText ?? "") + "{{Name}}";
 
     // Line chart of weight over time with a dashed target line, drawn to one scale.

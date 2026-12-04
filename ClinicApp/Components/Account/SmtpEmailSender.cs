@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Identity;
 
 namespace ClinicApp.Components.Account;
 
-internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>
+internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>, IClientInvitationEmailSender
 {
     private readonly IConfiguration _config;
 
@@ -41,7 +41,17 @@ internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>
     {
         var from = GetFromAddress();
         var subject = "Confirm your ProTouch account";
-        var body = $"Please confirm your account by clicking the following link: <a href=\"{confirmationLink}\">Confirm email</a>";
+        var body = $"Please confirm your account by clicking the following link: <a href=\"{WebUtility.HtmlEncode(confirmationLink)}\">Confirm email</a>";
+        using var message = new MailMessage(from, email, subject, body) { IsBodyHtml = true };
+        using var client = BuildClient();
+        await client.SendMailAsync(message);
+    }
+
+    public async Task SendActivationLinkAsync(string email, string activationLink)
+    {
+        var from = GetFromAddress();
+        var subject = "Your ProTouch clinic invitation";
+        var body = $"Create your ProTouch account password using this secure link: <a href=\"{WebUtility.HtmlEncode(activationLink)}\">Activate account</a>. The link expires with your clinic invitation.";
         using var message = new MailMessage(from, email, subject, body) { IsBodyHtml = true };
         using var client = BuildClient();
         await client.SendMailAsync(message);
@@ -51,7 +61,7 @@ internal sealed class SmtpEmailSender : IEmailSender<ApplicationUser>
     {
         var from = GetFromAddress();
         var subject = "Reset your ProTouch password";
-        var body = $"Reset your password by clicking: <a href=\"{resetLink}\">Reset password</a>";
+        var body = $"Reset your ProTouch password using this secure link: <a href=\"{WebUtility.HtmlEncode(resetLink)}\">Reset password</a>. If you did not request this, you can ignore this email.";
         using var message = new MailMessage(from, email, subject, body) { IsBodyHtml = true };
         using var client = BuildClient();
         await client.SendMailAsync(message);

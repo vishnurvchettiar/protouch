@@ -66,9 +66,30 @@
     <Routes />
     <script src="_framework/blazor.web.js"></script>
     <script src="site.js" defer></script>
-    <script src="@Assets["lib/gsap/gsap.min.js"]" defer></script>
-    <script src="@Assets["lib/gsap/ScrollTrigger.min.js"]" defer></script>
-    <script src="@Assets["ptx.js"]" defer></script>
+    <script>
+        // The public animation bundle is only useful inside the public-site shell.
+        // Avoid downloading and parsing it on dashboards, account, and admin pages.
+        (function () {
+            if (!document.querySelector('.px')) return;
+
+            var scripts = [];
+            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                scripts.push('@Assets["lib/gsap/gsap.min.js"]', '@Assets["lib/gsap/ScrollTrigger.min.js"]');
+            }
+            scripts.push('@Assets["ptx.js"]');
+
+            function loadNext() {
+                if (!scripts.length) return;
+                var script = document.createElement('script');
+                script.src = scripts.shift();
+                script.onload = loadNext;
+                script.onerror = loadNext;
+                document.body.appendChild(script);
+            }
+
+            loadNext();
+        })();
+    </script>
     <!-- Code Protection: Disable right-click and DevTools shortcuts -->
     <script>
         (function () {

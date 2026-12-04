@@ -105,7 +105,7 @@ public class DailyLog
     public DateTime LoggedAt { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>A client account invitation that is activated only after phone OTP verification.</summary>
+/// <summary>A client account invitation that is activated through its time-limited invitation link.</summary>
 public class ClientInvitation
 {
     [Key]
@@ -131,7 +131,7 @@ public class ClientInvitation
     public string Status { get; set; } = "Pending";
 
     public DateTime InvitedAtUtc { get; set; } = DateTime.UtcNow;
-    public DateTime ExpiresAtUtc { get; set; } = DateTime.UtcNow.AddDays(7);
+    public DateTime ExpiresAtUtc { get; set; } = DateTime.UtcNow.AddHours(1);
     public DateTime? AcceptedAtUtc { get; set; }
 }
 
