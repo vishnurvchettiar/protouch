@@ -383,10 +383,9 @@
         G.from(fr, { opacity: 0, duration: 1.4, ease: 'power4.out', delay: heroDelay + .2 });
         G.from([tp, sd], { opacity: 0, y: 20, delay: heroDelay + .9, duration: 1 });
 
-        /* stacked service cards */
+        /* stacked service cards keep one shared size and scale while scrolling */
         var cs = $$('.sc', root);
         mm.add('(min-width: 821px)', function () {
-            /* dimming uses an overlay's opacity (cheap); animating a CSS filter re-draws the whole card each frame */
             cs.forEach(function (c, i) {
                 if (i === cs.length - 1) return;
                 $$('.dim', c).forEach(function (d) { d.remove(); });

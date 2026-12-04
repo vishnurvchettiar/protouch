@@ -31,6 +31,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
     // Phone OTPs for verification
     public DbSet<PhoneOtp> PhoneOtps { get; set; }
 
+
     // Simple runtime settings
     public DbSet<Setting> Settings { get; set; }
 
