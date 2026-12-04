@@ -1906,6 +1906,7 @@ a:hover {
     font-weight: 700;
     text-decoration: none;
 }
+.pt-auth-actions { display: flex; flex-direction: column; gap: 12px; }
 .pt-auth-link:hover { text-decoration: underline; }
 
 @media (max-width: 520px) {
@@ -6902,6 +6903,95 @@ html.pt-sb-collapsed .pt-sidebar {
     transition: opacity 0.2s ease;
 }
 
+/* Meal Review actions remain thumb-friendly on phones and use stored image URLs,
+   so photo bytes do not travel through repeated Blazor renders. */
+.pt-meal-review-layout { align-items: start; }
+.pt-meal-picker {
+    position: relative;
+    min-height: 230px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    overflow: hidden;
+    padding: 18px;
+    border: 1px dashed rgba(0, 141, 54, .3);
+    border-radius: 16px;
+    background: #f2f8f4;
+    color: #23643b;
+    text-align: center;
+    cursor: pointer;
+}
+.pt-meal-picker .pt-i { width: 34px; height: 34px; }
+.pt-meal-picker strong { font-size: 1rem; }
+.pt-meal-picker > span:not(.pt-meal-picker-spinner) { color: #718077; font-size: .82rem; }
+.pt-meal-picker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pt-meal-picker img + strong,
+.pt-meal-picker img + strong + span { position: relative; z-index: 1; padding: 5px 10px; border-radius: 8px; background: rgba(15, 29, 20, .78); color: white; }
+.pt-meal-picker .pt-drop-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.pt-meal-picker-spinner { width: 32px; height: 32px; border: 3px solid #d5e8db; border-top-color: #138341; border-radius: 50%; animation: pt-meal-spin .75s linear infinite; }
+@keyframes pt-meal-spin { to { transform: rotate(360deg); } }
+.pt-meal-review-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid #dce9df;
+    border-radius: 12px;
+    background: #f6faf7;
+    color: #176b36;
+    text-decoration: none;
+}
+.pt-meal-review-link small { display: block; margin-top: 3px; color: #718077; }
+.pt-nav-badge {
+    min-width: 20px;
+    height: 20px;
+    margin-left: auto;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #d73636;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 20px;
+    text-align: center;
+}
+.pt-live-notice {
+    position: sticky;
+    z-index: 20;
+    top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(560px, calc(100% - 32px));
+    margin: 12px auto -4px;
+    padding: 12px 16px;
+    border: 1px solid #b6dfc2;
+    border-radius: 14px;
+    background: #f0fbf3;
+    box-shadow: 0 8px 24px rgba(20, 60, 34, .12);
+    color: #184b2a;
+}
+.pt-live-notice > span:nth-child(2) { flex: 1; }
+.pt-live-notice small { display: block; margin-top: 2px; color: #53705c; }
+.pt-live-notice button { border: 0; background: none; color: #53705c; font-size: 22px; }
+.pt-live-notice-dot { width: 10px; height: 10px; border-radius: 50%; background: #159447; box-shadow: 0 0 0 4px #d9f2e1; }
+.dashboard-theme .pt-sidebar .pt-nav-link { transition: background-color .12s ease, color .12s ease; }
+@media (max-width: 768px) {
+    .pt-meal-review-layout { gap: 14px; }
+    .pt-meal-picker { min-height: 210px; }
+    .pt-meal-review-layout .pt-meal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .pt-meal-review-layout .pt-meal-body { padding: 10px; }
+    .pt-live-notice { width: calc(100% - 24px); }
+}
+@media (max-width: 390px) {
+    .pt-bottom-nav { padding-inline: 2px; }
+    .pt-bottom-link { padding-inline: 0; font-size: .61rem; }
+    .pt-bottom-link .pt-i { width: 20px; height: 20px; }
+}
+
 /* Footer: user card with logout */
 .pt-sidebar .pt-sidebar-footer {
     padding: 10px;
@@ -7492,6 +7582,20 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 .pt-row-main strong { display: block; font-size: 0.86rem; color: #14281d; }
 .pt-row-main small { display: block; font-size: 0.76rem; color: #6a8576; }
 .pt-row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pt-campaign-list .pt-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pt-campaign-list .pt-row-main,
+.pt-campaign-list .pt-row-actions { min-width: 0; }
+.pt-campaign-list .pt-row-main strong { overflow-wrap: anywhere; }
+.pt-campaign-list .pt-campaign-date { white-space: nowrap; }
+.pt-campaign-list .pt-row-actions { justify-content: flex-start; align-items: flex-start; }
+.pt-campaign-list .pt-ov-pill,
+.pt-campaign-list .badge-clinic { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.pt-invitations { margin-top: 14px; }
+.pt-invite-email-hint { display: block; color: #7a4e00; line-height: 1.4; }
+.pt-invitation-list .pt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.pt-invitation-list .pt-row-main { min-width: 0; }
+.pt-invitation-list .pt-row-main small { overflow-wrap: anywhere; }
+.pt-invitation-list .pt-row-actions { justify-content: flex-end; }
 .pt-table-wrap { overflow-x: auto; }
 .pt-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; color: #14281d; }
 .pt-table th { text-align: left; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: #6a8576; font-weight: 600; padding: 10px 14px; background: #f6faf7; border-bottom: 1px solid #e3eee7; white-space: nowrap; }
@@ -7532,12 +7636,20 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 .pt-drop:focus-within { outline: 2px solid #008d36; outline-offset: 2px; }
 .pt-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .pt-send-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.84rem; }
+.pt-send-row > span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.pt-send-row .pt-row-actions { flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
 .pt-progress { height: 8px; border-radius: 99px; background: #eef3f0; overflow: hidden; }
 .pt-progress-bar { height: 100%; background: #008d36; border-radius: 99px; transition: width 0.3s ease; }
 .pt-chat { background: #e9e2d6; border-radius: 14px; padding: 14px; }
 .pt-chat-label { font-size: 0.72rem; color: #6a6358; text-align: center; margin-bottom: 10px; }
 .pt-bubble { background: #dcf8c6; border-radius: 12px 12px 2px 12px; padding: 10px 12px; font-size: 0.84rem; line-height: 1.45; max-width: 290px; margin-left: auto; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); color: #14281d; white-space: pre-wrap; word-break: break-word; }
 .pt-bubble small { display: block; margin-top: 8px; font-size: 0.74rem; color: #5f7a6c; }
+@media (max-width: 640px) {
+  .pt-send-row .pt-row-actions { width: 100%; justify-content: stretch; }
+  .pt-send-row .pt-row-actions .pt-btn { flex: 1 1 130px; }
+  .pt-invitation-list .pt-row { grid-template-columns: minmax(0, 1fr); }
+  .pt-invitation-list .pt-row-actions { justify-content: flex-start; }
+}
 
 /* Feedback */
 .pt-review { display: flex; flex-direction: column; gap: 8px; }
@@ -7578,8 +7690,8 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   CLIENT DASHBOARD — five pages (Overview, Check-in, Appointments, Diet plan,
-   My history). Desktop uses the sidebar and two columns. Phones get a bottom
+   CLIENT DASHBOARD — six pages (Overview, Check-in, Appointments, Meal Review,
+   Diet plan, My history). Desktop uses the sidebar and two columns. Phones get a bottom
    tab bar, one column, bigger touch targets and a sticky main action.
    ═══════════════════════════════════════════════════════════════════════════ */
 .client-dashboard-shell { max-width: 1180px; margin-inline: auto; display: flex; flex-direction: column; gap: 14px; padding-inline: 0 !important; }

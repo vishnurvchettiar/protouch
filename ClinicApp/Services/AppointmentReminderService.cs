@@ -90,7 +90,7 @@ public class AppointmentReminderService : BackgroundService
                     appt.TreatmentType,
                     appt.AppointmentDate);
 
-                // Req 1.3: Send via existing WhatsApp wrapper (respects Mock/Twilio mode)
+                // Send via the configured MSG91/Mock WhatsApp wrapper.
                 await clinicService.SendWhatsAppMessageAsync(appt.User!.PhoneNumber!, message);
 
                 // Log to WhatsAppLogs with Auto audience (Req 6.1)

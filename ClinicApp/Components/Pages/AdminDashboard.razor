@@ -1,6 +1,8 @@
 @page "/admin-dashboard"
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Identity
+@implements IAsyncDisposable
+@using ClinicApp.Components.Account
 @using ClinicApp.Data
 @using ClinicApp.Services
 @attribute [Authorize(Roles = "Admin")]
@@ -8,11 +10,23 @@
 @inject ClinicService ClinicService
 @inject DietPlanDocumentService DietPlanDocuments
 @inject UserManager<ApplicationUser> UserManager
+@inject IClientInvitationEmailSender InvitationEmailSender
+@inject IConfiguration Configuration
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager NavManager
 @inject ILogger<AdminDashboard> _logger
+@inject IJSRuntime JS
 
 <PageTitle>PROTOUCH | Admin Control Center</PageTitle>
+
+@if (!string.IsNullOrWhiteSpace(bookingNotificationMessage))
+{
+    <div class="pt-live-notice" role="status">
+        <span class="pt-live-notice-dot"></span>
+        <span><strong>@bookingNotificationTitle</strong><small>@bookingNotificationMessage</small></span>
+        <button type="button" aria-label="Dismiss notification" @onclick="() => bookingNotificationMessage = string.Empty">×</button>
+    </div>
+}
 
 <div class="container-fluid py-4 admin-shell">
     <!-- OVERVIEW TAB -->
@@ -56,7 +70,7 @@
             @foreach (var card in BuildStatCards())
             {
                 <button type="button" class="pt-card pt-ov-stat" style="--c: @card.AccentColour"
-                        @onclick='() => NavigateToTab(card.TabTarget)'>
+                        @onclick='async () => { if (card.Label == "Pending Fees") await OpenPendingFees(); else NavigateToTab(card.TabTarget); }'>
                     <span class="pt-ov-stat-icon"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-@card.Icon"></use></svg></span>
                     <span class="pt-ov-stat-value">@card.Value</span>
                     <span class="pt-ov-stat-label">@card.Label</span>
@@ -210,8 +224,8 @@
     {
         <div class="pt-ov-head">
             <div>
-                <h1 class="pt-ov-title">@(editingUserId == null ? "Add user" : "Edit user")</h1>
-                <span class="pt-ov-sub">@(editingUserId == null ? "Create a login and assign a role" : "Update this person's details")</span>
+                <h1 class="pt-ov-title">@(editingUserId == null ? "Invite client" : "Edit user")</h1>
+                <span class="pt-ov-sub">@(editingUserId == null ? "Send a secure activation link; clients set their own password. Links expire after 1 hour." : "Update this person's details")</span>
             </div>
             @if (editingUserId != null)
             {
@@ -222,11 +236,23 @@
             <div class="pt-card pt-form">
                 <div class="pt-grid2">
                     <div class="pt-field"><label for="nu-name">Full name</label><input id="nu-name" class="pt-input" @bind="newName" /></div>
-                    <div class="pt-field"><label for="nu-role">Role</label><select id="nu-role" class="pt-input" @bind="newRole" disabled="@(editingUserId != null)"><option>Client</option><option>Admin</option></select></div>
-                    <div class="pt-field"><label for="nu-email">Email / username</label><input id="nu-email" class="pt-input" type="email" @bind="newEmail" disabled="@(editingUserId != null)" /></div>
-                    <div class="pt-field"><label for="nu-phone">WhatsApp number</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="+919876543210" required /><small class="pt-muted">Required for sign-in codes and account delivery.</small></div>
+                    @if (editingUserId != null) { <div class="pt-field"><label>Role</label><input class="pt-input" value="Client" disabled /></div> }
+                    <div class="pt-field">
+                        <label for="nu-email">Email / username</label>
+                        <input id="nu-email" class="pt-input" type="email" @bind="newEmail" @bind:after="CheckInviteEmailAsync" disabled="@(editingUserId != null)" />
+                        @if (checkingInviteEmail) { <small class="pt-ov-sub">Checking email…</small> }
+                        @if (!string.IsNullOrWhiteSpace(invitationEmailHint))
+                        {
+                            <small class="pt-invite-email-hint">@invitationEmailHint</small>
+                            @if (existingInviteClient != null)
+                            {
+                                <button type="button" class="pt-btn pt-btn--sm" @onclick="OpenExistingInviteClient">Open existing client</button>
+                            }
+                        }
+                    </div>
+                    <div class="pt-field"><label for="nu-phone">Mobile number (WhatsApp)</label><input id="nu-phone" class="pt-input" @bind="newPhone" placeholder="98765 43210" required /></div>
                 </div>
-                @if (newRole == "Client" && editingUserId == null)
+                @if (editingUserId == null)
                 {
                     <div class="pt-form-section">Treatment details <span>clients only</span></div>
                     <div class="pt-grid3">
@@ -239,35 +265,80 @@
                 <div class="pt-form-actions">
                     @if (editingUserId == null)
                     {
-                        <button type="button" class="pt-btn pt-btn--pri" @onclick="CreateUser" disabled="@creatingUser">@(creatingUser ? "Creating..." : "Create user")</button>
+                        <button type="button" class="pt-btn pt-btn--pri" @onclick="CreateClientInvitation" disabled="@creatingUser">@(creatingUser ? "Preparing invite..." : "Create invitation")</button>
                     }
                     else
                     {
                         <button type="button" class="pt-btn pt-btn--pri" @onclick="SaveEditUser" disabled="@creatingUser">@(creatingUser ? "Saving..." : "Save changes")</button>
                     }
                 </div>
-                @if (!string.IsNullOrWhiteSpace(createUserMessage)) { <div class="clinic-alert @(createUserSuccess ? "clinic-alert-info" : "clinic-alert-danger")" role="status">@createUserMessage</div> }
+                @if (!string.IsNullOrWhiteSpace(createUserMessage))
+                {
+                    <div class="clinic-alert @(createUserSuccess ? "clinic-alert-info" : "clinic-alert-danger")" role="status">
+                        <span>@createUserMessage</span>
+                        @if (existingInviteClient != null)
+                        {
+                            <button type="button" class="pt-btn pt-btn--sm" @onclick="OpenExistingInviteClient">Open existing client</button>
+                        }
+                    </div>
+                }
             </div>
             <div class="pt-card">
                 <div class="pt-card-head"><h3>What each role can do</h3></div>
                 <div class="pt-role-help">
                     <span class="pt-ov-status pt-ov-status--ok">Client</span>
                     <p>Sees their own dashboard, logs weight and meals, books appointments and reads their diet plan.</p>
-                    <span class="pt-ov-status pt-ov-status--info">Admin</span>
-                    <p>Manages clients, visits, bookings and WhatsApp. Create admins sparingly.</p>
+                    <span class="pt-ov-status pt-ov-status--info">Invite-only</span>
+                    <p>Clients activate through their email invitation link and choose their own password.</p>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(lastCreatedEmail))
                 {
                     <div class="pt-created">
-                        <h4>Login created</h4>
-                        <div class="credential-row"><span>Login</span><strong>@lastCreatedEmail</strong></div>
-                        <div class="credential-row"><span>Temporary password</span><strong>@lastCreatedPassword</strong></div>
-                        @if (!string.IsNullOrWhiteSpace(lastCredentialWhatsAppLink)) { <a class="pt-btn pt-btn--pri" target="_blank" rel="noopener" href="@lastCredentialWhatsAppLink">Open WhatsApp and tap Send</a> }
-                        else { <span class="pt-muted">Credentials were sent to the user's WhatsApp number.</span> }
+                        <h4>Invitation ready</h4>
+                        <div class="credential-row"><span>Client</span><strong>@lastCreatedEmail</strong></div>
+                        <small class="pt-ov-sub">This link expires in 1 hour. Creating another invitation invalidates the previous link.</small>
+                        @if (!string.IsNullOrWhiteSpace(lastCredentialWhatsAppLink)) { <a class="pt-btn pt-btn--pri" target="_blank" rel="noopener" href="@lastCredentialWhatsAppLink">Send activation link via WhatsApp</a> }
                     </div>
                 }
             </div>
         </div>
+        <section class="pt-card pt-invitations">
+            <div class="pt-card-head">
+                <div><h3>Active invitations</h3><small>Unused links expire after one hour.</small></div>
+                <button type="button" class="pt-btn pt-btn--sm" @onclick="LoadClientInvitationsAsync" disabled="@loadingInvitations">@(loadingInvitations ? "Refreshing…" : "Refresh")</button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(invitationListError))
+            {
+                <div class="clinic-alert clinic-alert-danger" role="alert">@invitationListError</div>
+            }
+            else if (loadingInvitations && activeInvitations.Count == 0)
+            {
+                <p class="pt-ov-empty">Loading invitations…</p>
+            }
+            else if (activeInvitations.Count == 0)
+            {
+                <p class="pt-ov-empty">No unused invitations. Existing accounts are managed in Clients and cannot be invited a second time.</p>
+            }
+            else
+            {
+                <ul class="pt-rows pt-invitation-list">
+                    @foreach (var invitation in activeInvitations)
+                    {
+                        <li class="pt-row">
+                            <div class="pt-row-main">
+                                <strong>@invitation.FullName</strong>
+                                <small>@invitation.Email · +@invitation.PhoneNumber</small>
+                                <small>Invited @TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(invitation.InvitedAtUtc, DateTimeKind.Utc), GetIst()).ToString("dd MMM, hh:mm tt") · @InvitationTimeLeft(invitation)</small>
+                            </div>
+                            <div class="pt-row-actions">
+                                <button type="button" class="pt-btn pt-btn--sm" @onclick="() => RegenerateInvitation(invitation)" disabled="@creatingUser">Regenerate link</button>
+                                <button type="button" class="pt-btn pt-btn--sm pt-btn--dng" @onclick="() => DeleteInvitation(invitation.Id)" disabled="@(creatingUser || deletingInvitationId == invitation.Id)">@(deletingInvitationId == invitation.Id ? "Removing…" : "Remove")</button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
     }
     else if (activeTab == "visits")
     {
@@ -367,7 +438,7 @@
                     <button type="button" class="@(apptFilter == f.Item1 ? "on" : "")" @onclick="() => apptFilter = f.Item1">@f.Item2</button>
                 }
             </div>
-            <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search appointments" placeholder="Search client" @bind="apptSearch" @bind:event="oninput" /></div>
+            <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search appointments" placeholder="Search client" @bind="apptSearch" /></div>
         </div>
         <div class="pt-card pt-card--flush">
             @if (!shownAppts.Any()) { <p class="pt-ov-empty pt-pad">No appointments in this view.</p> }
@@ -408,7 +479,7 @@
         <div class="pt-ov-head">
             <div>
                 <h1 class="pt-ov-title">Meal review</h1>
-                <span class="pt-ov-sub">Photos and notes clients logged with their weight</span>
+                <span class="pt-ov-sub">Meal photos sent directly by clients</span>
             </div>
             <span class="pt-ov-pill">Page @mealPage</span>
         </div>
@@ -419,18 +490,11 @@
                 @foreach (var log in mealLogs)
                 {
                     <div class="pt-card pt-meal">
-                        @if (!string.IsNullOrWhiteSpace(log.MealPhotoUrl)) { <img src="@log.MealPhotoUrl" class="pt-meal-photo" alt="Meal photo from @log.User?.FullName" loading="lazy" /> }
+                        @if (!string.IsNullOrWhiteSpace(log.PhotoUrl)) { <img src="@log.PhotoUrl" class="pt-meal-photo" alt="Meal photo from @log.User?.FullName" loading="lazy" /> }
                         else { <div class="pt-meal-photo pt-meal-photo--empty"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-leaf"></use></svg></div> }
                         <div class="pt-meal-body">
-                            <div class="pt-meal-top"><strong>@log.User?.FullName</strong><span>@log.LogDate.ToString("dd MMM yyyy")</span></div>
-                            @if (!string.IsNullOrWhiteSpace(log.DietNotes)) { <p class="pt-meal-notes">@log.DietNotes</p> }
-                            <div class="macro-bar">
-                                <div class="seg-carbs" style="width: @log.CarbsPercentage%"></div>
-                                <div class="seg-protein" style="width: @log.ProteinPercentage%"></div>
-                                <div class="seg-fat" style="width: @log.FatPercentage%"></div>
-                                <div class="seg-veg" style="width: @log.VegPercentage%"></div>
-                            </div>
-                            <div class="pt-meal-macros">Carbs @log.CarbsPercentage% · Protein @log.ProteinPercentage% · Fat @log.FatPercentage% · Veg @log.VegPercentage%</div>
+                            <div class="pt-meal-top"><strong>@log.User?.FullName</strong><span>@TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(log.SubmittedAtUtc, DateTimeKind.Utc), GetIst()).ToString("dd MMM yyyy, h:mm tt") IST</span></div>
+                            @if (!string.IsNullOrWhiteSpace(log.Notes)) { <p class="pt-meal-notes">@log.Notes</p> }
                             <div class="pt-meal-actions"><button type="button" class="pt-btn pt-btn--sm pt-btn--dng" @onclick="() => DeleteMealLog(log.Id)">Delete</button></div>
                             @if (mealDeleteErrors.ContainsKey(log.Id)) { <div class="clinic-alert clinic-alert-danger" role="alert">@mealDeleteErrors[log.Id]</div> }
                         </div>
@@ -477,11 +541,13 @@
                         <tbody>
                             @foreach (var booking in shownBookings)
                             {
+                                var preferredIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(booking.PreferredDate, DateTimeKind.Utc), GetIst());
+                                var submittedIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(booking.SubmittedAt, DateTimeKind.Utc), GetIst());
                                 var waLink = string.IsNullOrWhiteSpace(booking.PhoneNumber) ? "" : ClinicService.BuildWhatsAppLink(booking.PhoneNumber, $"Hello {booking.FullName}, this is ProTouch Physio - Slimming Clinic regarding your booking for {booking.ServiceType}.");
                                 <tr>
-                                    <td><strong>@booking.FullName</strong><small>@booking.PhoneNumber · sent @booking.SubmittedAt.ToLocalTime().ToString("dd MMM, hh:mm tt")</small></td>
+                                    <td><strong>@booking.FullName</strong><small>@booking.PhoneNumber · sent @submittedIst.ToString("dd MMM, hh:mm tt")</small></td>
                                     <td>@booking.ServiceType</td>
-                                    <td class="pt-nowrap">@booking.PreferredDate.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                                    <td class="pt-nowrap">@preferredIst.ToString("dd MMM yyyy, hh:mm tt") IST</td>
                                     <td class="pt-notes-cell">@booking.Notes</td>
                                     <td><span class="pt-ov-status pt-ov-status--@(booking.Status == "Pending" ? "wait" : booking.Status == "Confirmed" ? "ok" : "bad")">@booking.Status</span></td>
                                     <td>
@@ -516,19 +582,15 @@
                 <h1 class="pt-ov-title">WhatsApp</h1>
                 <span class="pt-ov-sub">Bulk campaigns and message history</span>
             </div>
-            <span class="pt-ov-status pt-ov-status--@(settingsBulkProvider == "Meta" || settingsMode == "Twilio" ? "ok" : "wait")">@(settingsBulkProvider == "Meta" ? "Bulk: Meta Cloud API" : settingsMode == "Twilio" ? "Live: Twilio" : "Test mode")</span>
+            <span class="pt-ov-status pt-ov-status--@(settingsMode == "MSG91" ? "ok" : "wait")">@(settingsMode == "MSG91" ? "Live: MSG91" : "Test mode")</span>
         </div>
-        @if (settingsBulkProvider == "Meta")
+        @if (settingsMode != "MSG91")
         {
-            <div class="pt-banner pt-banner--info" role="status"><span><strong>Meta Cloud API bulk mode.</strong> Each send uses the approved template below. Campaigns are capped at 100 accepted messages per India Standard Time day. Meta requires customer opt-in; only send to people who agreed to receive these messages.</span></div>
+            <div class="pt-banner pt-banner--warn" role="status"><span><strong>Test mode is on.</strong> Campaigns are simulated and nothing is sent. Configure MSG91 in Settings to send messages.</span></div>
         }
-        else if (settingsMode != "Twilio")
+        else
         {
-            <div class="pt-banner pt-banner--warn" role="status"><span><strong>Test mode is on.</strong> Campaigns are simulated and nothing is sent. Switch the bulk provider to Meta Cloud API or set up Twilio to send for real.</span></div>
-        }
-        else if (settingsBulkProvider != "Meta")
-        {
-            <div class="pt-banner pt-banner--info" role="status"><span><strong>Templates:</strong> Twilio only delivers free-text messages inside the 24-hour reply window. Use templates approved in the <a href="https://console.twilio.com" target="_blank" rel="noopener">Twilio Console</a> for everyone else.</span></div>
+            <div class="pt-banner pt-banner--info" role="status"><span><strong>Approved template required:</strong> Your MSG91 WhatsApp template must be approved and contain one body variable for the personalised campaign message.</span></div>
         }
         <div class="pt-split pt-split--w">
             <div class="pt-stack">
@@ -552,36 +614,27 @@
                 <div class="pt-card pt-form">
                     <div class="pt-step"><em>2</em>Write the message</div>
                     <div class="pt-toolbar pt-toolbar--tight">
+                        <button type="button" class="pt-btn pt-btn--sm" @onclick="UseFeeTemplate">Fee reminder</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="UseDietTemplate">Diet reminder</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="UseAppointmentTemplate">Appointment</button>
                         <button type="button" class="pt-btn pt-btn--sm" @onclick="InsertNameToken">Insert name</button>
                     </div>
-                    <div class="pt-field"><label for="campaign-text">@(settingsBulkProvider == "Meta" ? "Approved template preview. Use {{Name}} for the client name." : "Message. Use {{Name}} to personalise.")</label><textarea id="campaign-text" class="pt-input" rows="5" @bind="campaignText" @bind:event="oninput"></textarea></div>
-                    <div class="pt-hint"><span>@((campaignText ?? "").Length) of 4,096 characters</span><span>@(settingsBulkProvider == "Meta" ? "Match the approved Meta template copy, including its opt-out text." : "The opt-out line is added automatically")</span></div>
-                    @if (settingsBulkProvider == "Meta")
-                    {
-                        <div class="pt-field"><label for="meta-template-name">Approved Meta template name</label><input id="meta-template-name" class="pt-input" @bind="campaignMetaTemplateName" placeholder="protouch_daily_update" /></div>
-                        <div class="pt-field"><label for="meta-template-language">Template language code</label><input id="meta-template-language" class="pt-input" @bind="campaignMetaTemplateLanguage" placeholder="en_US" /></div>
-                        <small class="pt-muted">Only <code>{{Name}}</code> is passed as a dynamic value. Static wording and opt-out text must match the approved Meta template exactly.</small>
-                    }
+                    <div class="pt-field"><label for="campaign-text">Message. Use <code>{{Name}}</code> to personalise.</label><textarea id="campaign-text" class="pt-input" rows="5" @bind="campaignText"></textarea></div>
+                    <div class="pt-hint"><span>@((campaignText ?? "").Length) of 4,096 characters</span><span>The opt-out line is added automatically</span></div>
                 </div>
                 <div class="pt-card pt-form">
                     <div class="pt-step"><em>3</em>Review and send</div>
-                    <div class="pt-send-row">
+                    <div class="pt-send-row" aria-live="polite">
                         <span>@(csvRecipients.Any() ? $"Sending to {recipientStats.Ready} people" : "Add recipients to continue")</span>
                         <div class="pt-row-actions">
                             <button type="button" class="pt-btn" @onclick="PreviewCsvCampaign" disabled="@(!csvRecipients.Any() || sendingCampaign)">Preview all</button>
-                            <button type="button" class="pt-btn pt-btn--pri" @onclick="SendCsvCampaign" disabled="@(!csvRecipients.Any() || sendingCampaign || (settingsBulkProvider == "Meta" && !campaignOptInConfirmed))">@(sendingCampaign ? "Sending..." : (settingsBulkProvider == "Meta" || settingsMode == "Twilio" ? "Send campaign" : "Run test campaign"))</button>
+                            <button type="button" class="pt-btn pt-btn--pri" @onclick="SendCsvCampaign" disabled="@(!csvRecipients.Any() || sendingCampaign)">@(sendingCampaign ? "Sending..." : (settingsMode == "MSG91" ? "Send campaign" : "Run test campaign"))</button>
                         </div>
                     </div>
-                    @if (settingsBulkProvider == "Meta")
-                    {
-                        <label class="pt-field"><input type="checkbox" @bind="campaignOptInConfirmed" /> I confirm every recipient opted in to WhatsApp messages from ProTouch.</label>
-                    }
                     @if (sendingCampaign)
                     {
                         <div class="pt-progress"><div class="pt-progress-bar" style="width: @(campaignTotal > 0 ? (int)((double)campaignSent / campaignTotal * 100) : 0)%"></div></div>
-                        <div class="pt-hint"><span>@campaignSent of @campaignTotal done@(campaignFailed > 0 ? $" · {campaignFailed} failed" : "")</span></div>
+                        <div class="pt-hint" role="status"><span>@campaignSent of @campaignTotal done@(campaignFailed > 0 ? $" · {campaignFailed} failed" : "")</span></div>
                     }
                     @if (!string.IsNullOrWhiteSpace(campaignSuccessMsg)) { <div class="clinic-alert clinic-alert-info" role="status">@campaignSuccessMsg</div> }
                     @if (!string.IsNullOrWhiteSpace(campaignErrorMsg)) { <div class="clinic-alert clinic-alert-danger" role="alert">@campaignErrorMsg</div> }
@@ -595,9 +648,9 @@
                 @if (campaignPreviews.Any())
                 {
                     <div class="pt-card pt-scroll">
-                        <div class="pt-card-head"><h3>@campaignPreviews.Count personalised messages</h3></div>
+                        <div class="pt-card-head"><h3>@campaignPreviews.Count personalised messages</h3><small>Showing up to 40</small></div>
                         <ul class="pt-rows">
-                            @foreach (var preview in campaignPreviews.Take(500))
+                            @foreach (var preview in campaignPreviews.Take(40))
                             {
                                 <li class="pt-row">
                                     <div class="pt-row-main"><strong>@preview.RecipientName</strong><small>@preview.RecipientPhone</small><small class="pt-pre">@preview.PersonalisedMessage</small></div>
@@ -610,15 +663,17 @@
                 <div class="pt-card">
                     <div class="pt-card-head"><h3>Recent campaigns</h3></div>
                     @if (!whatsappLogs.Any()) { <p class="pt-ov-empty">Nothing sent yet.</p> }
-                    <ul class="pt-rows">
+                    <ul class="pt-rows pt-campaign-list">
                         @foreach (var log in whatsappLogs.Take(8))
                         {
                             var badges = WhatsAppLogHelper.GetLogDetailBadges(log.LogDetail);
+                            var errors = WhatsAppLogHelper.GetLogDetailErrors(log.LogDetail);
                             <li class="pt-row">
                                 <div class="pt-row-main">
                                     <strong>@log.TargetAudience</strong>
                                     <small class="pt-clip">@log.MessageTemplate</small>
-                                    <small>@TimeZoneInfo.ConvertTimeFromUtc(log.SentAt, GetIst()).ToString("dd MMM, hh:mm tt")</small>
+                                    <small class="pt-campaign-date">@TimeZoneInfo.ConvertTimeFromUtc(log.SentAt, GetIst()).ToString("dd MMM yyyy, hh:mm tt")</small>
+                                    @foreach (var error in errors.Take(3)) { <small class="pt-err">@error.Recipient: @error.Error</small> }
                                 </div>
                                 <div class="pt-row-actions">
                                     <span class="pt-ov-pill">@log.Status · @log.RecipientCount</span>
@@ -719,7 +774,7 @@
                 <span class="pt-ov-sub">WhatsApp connection and sending rules</span>
             </div>
             <div class="pt-ov-actions">
-                <button type="button" class="pt-ov-act" @onclick="TestWhatsAppConnectionAsync">@(settingsBulkProvider == "Meta" ? "Check Meta connection" : "Send test message")</button>
+                <button type="button" class="pt-ov-act" @onclick="TestMsg91ConnectionAsync">Send test message</button>
                 <button type="button" class="pt-ov-act pt-ov-act--primary" @onclick="SaveSettingsAsync">Save settings</button>
             </div>
         </div>
@@ -727,63 +782,38 @@
         @if (!string.IsNullOrWhiteSpace(settingsTestMsg)) { <div class="clinic-alert @(settingsTestSuccess ? "clinic-alert-info" : "clinic-alert-danger")" role="status">@settingsTestMsg</div> }
         <div class="pt-stack">
             <div class="pt-card pt-form">
-                <div class="pt-card-head"><h3>WhatsApp connection</h3><span class="pt-ov-status pt-ov-status--@(settingsMode == "Twilio" ? "ok" : "wait")">@(settingsMode == "Twilio" ? "Live" : "Test mode")</span></div>
+                <div class="pt-card-head"><h3>MSG91 messaging</h3><span class="pt-ov-status pt-ov-status--@(settingsMode == "MSG91" ? "ok" : "wait")">@(settingsMode == "MSG91" ? "Live" : "Test mode")</span></div>
                 <div class="pt-field">
                     <span class="pt-label">Mode</span>
                     <div class="pt-seg" role="group" aria-label="WhatsApp mode">
                         <button type="button" class="@(settingsMode == "Mock" ? "on" : "")" @onclick='() => settingsMode = "Mock"'>Test (simulated)</button>
-                        <button type="button" class="@(settingsMode == "Twilio" ? "on" : "")" @onclick='() => settingsMode = "Twilio"'>Twilio (live)</button>
+                        <button type="button" class="@(settingsMode == "MSG91" ? "on" : "")" @onclick='() => settingsMode = "MSG91"'>MSG91 (live)</button>
                     </div>
-                    <small class="pt-muted">Test mode records messages without sending. Twilio mode sends real WhatsApp messages.</small>
+                    <small class="pt-muted">Test mode records messages without sending. MSG91 sends SMS OTPs and approved WhatsApp templates.</small>
                 </div>
                 <div class="pt-grid2">
-                    <div class="pt-field"><label for="s-sid">Account SID</label><input id="s-sid" class="pt-input" type="password" autocomplete="off" @bind="settingsSid" placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" /></div>
-                    <div class="pt-field"><label for="s-token">Auth token</label><input id="s-token" class="pt-input" type="password" autocomplete="off" @bind="settingsToken" placeholder="Your Twilio auth token" /></div>
-                    <div class="pt-field"><label for="s-from">Sending number</label><input id="s-from" class="pt-input" @bind="settingsFrom" placeholder="whatsapp:+1xxxxxxxxxx (your Twilio sandbox number)" /></div>
-                    <div class="pt-field"><label for="s-clinic">Clinic number for alerts</label><input id="s-clinic" class="pt-input" @bind="settingsClinicNum" placeholder="+919028027888" /></div>
+                    <div class="pt-field"><label for="s-authkey">MSG91 Auth Key</label><input id="s-authkey" class="pt-input" type="password" autocomplete="new-password" @bind="settingsAuthKey" placeholder="@(settingsAuthKeyConfigured ? "Saved — enter a new key to replace" : "Paste your MSG91 Auth Key")" /><small class="pt-muted">@(settingsAuthKeyConfigured ? "A key is configured. It is never shown here; leave blank to keep it." : "Required to send SMS OTPs and WhatsApp messages.")</small></div>
+                    <div class="pt-field"><label for="s-otp-template">SMS OTP template ID</label><input id="s-otp-template" class="pt-input" @bind="settingsOtpTemplateId" placeholder="Approved MSG91 SMS OTP template ID" /></div>
+                    <div class="pt-field"><label for="s-wa-number">Integrated WhatsApp number</label><input id="s-wa-number" class="pt-input" @bind="settingsWhatsAppNumber" placeholder="+15558441427" /></div>
+                    <div class="pt-field"><label for="s-wa-template">Approved WhatsApp template name</label><input id="s-wa-template" class="pt-input" @bind="settingsWhatsAppTemplate" placeholder="protouch_campaign" /></div>
+                    <div class="pt-field"><label for="s-wa-language">Template language code</label><input id="s-wa-language" class="pt-input" @bind="settingsWhatsAppLanguage" placeholder="en" /></div>
+                    <div class="pt-field"><label for="s-clinic">Clinic number for test messages</label><input id="s-clinic" class="pt-input" @bind="settingsClinicNum" placeholder="+919028027888" /></div>
                 </div>
             </div>
             <div class="pt-card pt-form">
                 <div class="pt-card-head"><h3>Bulk sending</h3></div>
-                <div class="pt-field">
-                    <span class="pt-label">Bulk provider</span>
-                    <div class="pt-seg" role="group" aria-label="Bulk WhatsApp provider">
-                        <button type="button" class="@(settingsBulkProvider == "Existing" ? "on" : "")" @onclick='() => settingsBulkProvider = "Existing"'>Use current connection</button>
-                        <button type="button" class="@(settingsBulkProvider == "Meta" ? "on" : "")" @onclick='() => settingsBulkProvider = "Meta"'>Meta Cloud API</button>
-                    </div>
-                    <small class="pt-muted">Bulk sending is separate from login OTP delivery. The Meta access token is read only from Render environment variables; this form never stores it.</small>
-                </div>
-                @if (settingsBulkProvider == "Meta")
-                {
-                    <div class="pt-banner pt-banner--info" role="status"><span>Set <code>WhatsApp__Meta__AccessToken</code> and <code>WhatsApp__Meta__PhoneNumberId</code> in Render. API version defaults to <code>v27.0</code>. Use an approved Meta template name and language in each campaign.</span></div>
-                    <div class="pt-ov-status pt-ov-status--@(ClinicService.HasMetaWhatsAppConfig() ? "ok" : "wait")">@(ClinicService.HasMetaWhatsAppConfig() ? "Meta credentials detected" : "Meta credentials missing in Render")</div>
-                }
                 <div class="pt-grid2">
                     <div class="pt-field"><label for="s-delay">Pause between messages (ms)</label><input id="s-delay" class="pt-input" type="number" min="100" max="60000" step="100" @bind="settingsBulkDelay" /><small class="pt-muted">Between 100 and 60,000. A longer pause is safer for large lists.</small></div>
                     <div class="pt-field"><label for="s-footer">Opt-out line</label><input id="s-footer" class="pt-input" @bind="settingsOptOut" placeholder="Reply STOP to unsubscribe." /><small class="pt-muted">Added to the end of every bulk message.</small></div>
                 </div>
             </div>
             <details class="pt-card pt-guide">
-                <summary>Twilio setup guide</summary>
+                <summary>MSG91 setup guide</summary>
                 <ol>
-                    <li>Create a free Twilio account at <a href="https://twilio.com" target="_blank" rel="noopener">twilio.com</a>.</li>
-                    <li>From the Twilio Console dashboard, copy your <strong>Account SID</strong> and <strong>Auth Token</strong>.</li>
-                    <li>Go to <strong>Messaging, Senders, WhatsApp Senders</strong> and join the Twilio Sandbox by sending the join code from your WhatsApp.</li>
-                    <li>Twilio shows your own sandbox number and join phrase on that page (for example <code>+1 737 250 8034</code> and <code>join twilio-trial</code>). Enter it in <strong>Sending number</strong> as <code>whatsapp:+</code> followed by that number, with no spaces. It must not be the clinic's own phone number.</li>
-                    <li>Every phone that should receive messages must send the join phrase to that number once.</li>
-                    <li>Enter the clinic's WhatsApp number, for example <code>+919028027888</code>, in the alerts field.</li>
-                    <li>Set the mode to <strong>Twilio (live)</strong> and save.</li>
-                    <li>Use <strong>Send test message</strong> to check delivery.</li>
-                </ol>
-            </details>
-            <details class="pt-card pt-guide">
-                <summary>Meta Cloud API setup guide</summary>
-                <ol>
-                    <li>Create a Meta developer app with the WhatsApp use case and connect the clinic WhatsApp Business account and business phone number in <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Meta for Developers</a>.</li>
-                    <li>Create and get approval for a WhatsApp template. The preview in each campaign must match the approved template, and <code>{{Name}}</code> must correspond to a template body parameter.</li>
-                    <li>Create a system user token with <code>business_management</code>, <code>whatsapp_business_management</code>, and <code>whatsapp_business_messaging</code>, and assign the WhatsApp assets to the app. Keep the token private.</li>
-                    <li>In Render, add <code>WhatsApp__Meta__AccessToken</code>, <code>WhatsApp__Meta__PhoneNumberId</code>, and optionally <code>WhatsApp__Meta__ApiVersion=v27.0</code> as environment variables.</li>
-                    <li>Save settings with <strong>Meta Cloud API</strong> selected for the bulk provider, then use <strong>Check Meta connection</strong>. Login OTP settings remain separate.</li>
+                    <li>In MSG91, copy your Auth Key and create an approved SMS OTP template containing the <code>##OTP##</code> variable.</li>
+                    <li>Use the created English WhatsApp template <code>protouch_campaign</code>, with one numbered body variable (<code>{{1}}</code>).</li>
+                    <li>Enter the SMS template ID, WhatsApp integrated number, WhatsApp template name and language here.</li>
+                    <li>Choose <strong>MSG91 (live)</strong>, save, then use <strong>Send test message</strong>.</li>
                 </ol>
             </details>
         </div>
@@ -794,6 +824,7 @@
             <div>
                 <h1 class="pt-ov-title">Clients</h1>
                 <span class="pt-ov-sub">@clients.Count(c => c.IsActive) active · @clients.Count(c => !c.IsActive) inactive</span>
+                @if (showPendingFeeClients) { <span class="pt-ov-sub">Showing clients with unpaid bills (@pendingFeeClientIds.Count)</span> }
             </div>
             <div class="pt-ov-actions">
                 <button type="button" class="pt-ov-act pt-ov-act--primary" @onclick='() => { editingUserId = null; NavigateToTab("add"); }'>
@@ -803,13 +834,17 @@
         </div>
         <div class="pt-split">
             <div class="pt-card pt-dir">
-                <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search clients" placeholder="Search by name or phone" @bind="searchQuery" @bind:event="oninput" /></div>
+                <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search clients" placeholder="Search by name or phone" @bind="searchQuery" /></div>
                 <div class="pt-seg" role="group" aria-label="Status filter">
                     @foreach (var f in new[] { ("active", "Active"), ("inactive", "Inactive"), ("all", "All") })
                     {
                         <button type="button" class="@(clientStatusFilter == f.Item1 ? "on" : "")" @onclick="() => clientStatusFilter = f.Item1">@f.Item2</button>
                     }
                 </div>
+                @if (showPendingFeeClients)
+                {
+                    <button type="button" class="pt-btn pt-btn--sm" @onclick="() => showPendingFeeClients = false">Show all clients</button>
+                }
                 <div class="pt-dir-list">
                     @foreach (var client in FilteredClients)
                     {
@@ -1026,15 +1061,22 @@
     private List<AttendanceRecord> attendanceLogs = new();
     private List<WhatsAppLog> whatsappLogs = new();
     private List<Appointment> allAppointments = new();
-    private List<DailyLog> mealLogs = new();
+    private List<MealSubmission> mealLogs = new();
     private List<BookingRequest> allBookings = new();
+    private List<ClientInvitation> activeInvitations = new();
     private ClientProfile? selectedClient;
     private List<DailyLog> selectedClientLogs = new();
     private List<AttendanceRecord> selectedClientVisits = new();
     private List<Appointment> selectedClientAppts = new();
     private List<PaymentNotification> selectedClientPayments = new();
     private string activeTab = "overview", searchQuery = "", selectedRole = "Client";
-    private int todayAttendanceCount, pendingInvoicesCount, pendingBookingsCount;
+    private string bookingNotificationMessage = string.Empty;
+    private string bookingNotificationTitle = "New appointment request";
+    private DotNetObjectReference<AdminDashboard>? adminNotificationReference;
+    private int todayAttendanceCount, whatsappLogCount, pendingBookingsCount;
+    private decimal pendingInvoicesTotal;
+    private HashSet<string> pendingFeeClientIds = new(StringComparer.Ordinal);
+    private bool showPendingFeeClients;
     private int mealPage = 1;
 
     // Overview-specific state (task 4.1)
@@ -1045,10 +1087,15 @@
 
     // Add/Edit user
     private string? editingUserId = null;
-    private string newName = "", newEmail = "", newPhone = "", newNotes = "", newRole = "Client", createUserMessage = "";
-    private string lastCreatedEmail = "", lastCreatedPassword = "", lastCredentialWhatsAppLink = "";
+    private ClientProfile? existingInviteClient;
+    private bool checkingInviteEmail;
+    private string invitationEmailHint = "";
+    private string newName = "", newEmail = "", newPhone = "", newNotes = "", createUserMessage = "";
+    private string lastCreatedEmail = "", lastCredentialWhatsAppLink = "";
     private double newStartWeight = 70, newTargetWeight = 65, newHeight = 170;
     private bool creatingUser, createUserSuccess;
+    private bool loadingInvitations;
+    private string invitationListError = "";
 
     // WhatsApp
     private string campaignText = "Hello {{Name}}, this is ProTouch Physio - Slimming Clinic. Please remember to update your daily weight and diet check today.";
@@ -1056,9 +1103,6 @@
     private List<CsvRecipient> csvRecipients = new();
     private List<CsvPreviewRow> campaignPreviews = new();
     private bool sendingCampaign;
-    private bool campaignOptInConfirmed;
-    private string campaignMetaTemplateName = "";
-    private string campaignMetaTemplateLanguage = "en_US";
     private string? campaignErrorMsg;
     private int campaignSent, campaignFailed, campaignTotal;
 
@@ -1107,12 +1151,12 @@
 
     // Settings tab (Task 5.2)
     private string settingsMode = "Mock";
-    private string settingsBulkProvider = "Existing";
-    private string settingsSid = "", settingsToken = "", settingsFrom = "", settingsClinicNum = "";
+    private string settingsAuthKey = "", settingsOtpTemplateId = "", settingsWhatsAppNumber = "", settingsWhatsAppTemplate = "", settingsWhatsAppLanguage = "en", settingsClinicNum = "";
     private string settingsSaveMsg = "", settingsTestMsg = "";
-    private bool settingsSaveSuccess, settingsTestSuccess;
+    private bool settingsSaveSuccess, settingsTestSuccess, settingsAuthKeyConfigured;
 
     private IEnumerable<ClientProfile> FilteredClients => clients
+        .Where(c => !showPendingFeeClients || pendingFeeClientIds.Contains(c.UserId))
         .Where(c => clientStatusFilter == "all" || (clientStatusFilter == "active" ? c.IsActive : !c.IsActive))
         .Where(c => string.IsNullOrWhiteSpace(searchQuery)
             || (c.User?.FullName ?? "").Contains(searchQuery, StringComparison.OrdinalIgnoreCase)
@@ -1123,13 +1167,64 @@
         clients = new(); attendanceLogs = new(); whatsappLogs = new();
         selectedClient = null; selectedClientLogs = new(); selectedClientVisits = new();
         selectedClientPayments = new(); selectedClientAppts = new();
-        // Default to overview tab; query string can override
-        var uri = new Uri(NavManager.Uri);
-        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
-        activeTab = query.TryGetValue("tab", out var tab) ? tab.ToString() : "overview";
+        // Start on overview. OnParametersSetAsync applies a requested query tab after
+        // initialization so its tab-specific data loader always runs on direct links.
+        activeTab = "overview";
 
         await LoadAdminDataAsync();
         await LoadSettingsAsync();
+        await LoadClientInvitationsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        adminNotificationReference = DotNetObjectReference.Create(this);
+        try { await JS.InvokeVoidAsync("ptAdminNotifications.start", adminNotificationReference); }
+        catch (JSException ex) { _logger.LogDebug(ex, "Admin live notifications are unavailable in this browser session."); }
+    }
+
+    [JSInvokable]
+    public async Task OnAdminNotification(string payload)
+    {
+        var notification = System.Text.Json.JsonSerializer.Deserialize<AdminNotification>(payload,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        if (notification == null) return;
+
+        if (notification.Type == "payment")
+        {
+            pendingInvoicesTotal = await ClinicService.GetPendingInvoiceTotalAsync();
+            pendingFeeClientIds = (await ClinicService.GetClientsWithPendingInvoicesAsync()).ToHashSet(StringComparer.Ordinal);
+            if (selectedClient != null)
+                selectedClientPayments = await ClinicService.GetClientPaymentsAsync(selectedClient.UserId);
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+        if (notification.Type is not ("appointment" or "booking")) return;
+
+        allBookings = await ClinicService.GetAllBookingRequestsAsync();
+        allAppointments = await ClinicService.GetAllAppointmentsAsync();
+        pendingBookingsCount = allBookings.Count(booking => booking.Status == "Pending");
+        var ist = GetIst();
+        var istToday = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, ist).Date;
+        todayAppointments = allAppointments
+            .Where(appointment => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(appointment.AppointmentDate, DateTimeKind.Utc), ist).Date == istToday)
+            .OrderBy(appointment => appointment.AppointmentDate)
+            .ToList();
+        recentActivity = BuildActivityItems();
+        bookingNotificationTitle = notification.Title;
+        bookingNotificationMessage = notification.Message;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("ptAdminNotifications.stop"); }
+        // A prerendered instance is disposed before JavaScript interop is available.
+        catch (InvalidOperationException) { }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        adminNotificationReference?.Dispose();
     }
 
     private async Task LoadAdminDataAsync()
@@ -1140,19 +1235,24 @@
             // Fan-out all data loads in parallel (task 4.2)
             var clientsTask       = ClinicService.GetAllClientsAsync();
             var attendanceTask    = ClinicService.GetAllAttendanceAsync();
-            var whatsappTask      = ClinicService.GetWhatsAppLogsAsync();
+            var whatsappTask      = ClinicService.GetRecentWhatsAppLogsAsync();
+            var whatsappCountTask = ClinicService.GetWhatsAppLogCountAsync();
+            var pendingFeesTask   = ClinicService.GetPendingInvoiceTotalAsync();
+            var pendingFeeClientsTask = ClinicService.GetClientsWithPendingInvoicesAsync();
             var appointmentsTask  = ClinicService.GetAllAppointmentsAsync();
             var bookingsTask      = ClinicService.GetAllBookingRequestsAsync();
 
-            await Task.WhenAll(clientsTask, attendanceTask, whatsappTask, appointmentsTask, bookingsTask);
+            await Task.WhenAll(clientsTask, attendanceTask, whatsappTask, whatsappCountTask, pendingFeesTask, pendingFeeClientsTask, appointmentsTask, bookingsTask);
 
             clients         = clientsTask.Result;
             attendanceLogs  = attendanceTask.Result;
             whatsappLogs    = whatsappTask.Result;
+            whatsappLogCount = whatsappCountTask.Result;
+            pendingInvoicesTotal = pendingFeesTask.Result;
+            pendingFeeClientIds = pendingFeeClientsTask.Result.ToHashSet(StringComparer.Ordinal);
             allAppointments = appointmentsTask.Result;
             allBookings     = bookingsTask.Result;
 
-            pendingInvoicesCount  = (await ClinicService.GetAllPaymentsAsync()).Count(x => !x.IsPaid);
             pendingBookingsCount  = allBookings.Count(b => b.Status == "Pending");
 
             // IST date comparisons (task 4.2)
@@ -1186,7 +1286,7 @@
 
     private async Task SwitchToMealReview() { activeTab = "mealreview"; mealPage = 1; await LoadMealLogs(); }
     private async Task SwitchToBookings() { activeTab = "bookings"; allBookings = await ClinicService.GetAllBookingRequestsAsync(); }
-    private async Task LoadMealLogs() { mealLogs = await ClinicService.GetAllMealLogsAsync(mealPage); StateHasChanged(); }
+    private async Task LoadMealLogs() { mealLogs = await ClinicService.GetAllMealSubmissionsAsync(mealPage); StateHasChanged(); }
 
     // ── Task 12: Feedback tab ─────────────────────────────────
     private List<SiteFeedback> _feedbackList      = new();
@@ -1304,8 +1404,8 @@
         } catch (Exception ex) { deleteClientError = ex.Message; showDeleteConfirm = false; }
     }
 
-    private async Task CreateClientInvoice() { if (selectedClient == null || newInvoiceAmount <= 0 || string.IsNullOrWhiteSpace(newInvoiceDesc)) return; await ClinicService.CreateInvoiceAsync(selectedClient.UserId, newInvoiceAmount, newInvoiceDesc); newInvoiceAmount = 0; newInvoiceDesc = ""; await InspectClient(selectedClient); await LoadAdminDataAsync(); }
-    private async Task MarkPaid(int invoiceId) { await ClinicService.MarkInvoiceAsPaidAsync(invoiceId); if (selectedClient != null) await InspectClient(selectedClient); await LoadAdminDataAsync(); }
+    private async Task CreateClientInvoice() { if (selectedClient == null || newInvoiceAmount <= 0 || string.IsNullOrWhiteSpace(newInvoiceDesc)) return; await ClinicService.CreateInvoiceAsync(selectedClient.UserId, newInvoiceAmount, newInvoiceDesc); newInvoiceAmount = 0; newInvoiceDesc = ""; await InspectClient(selectedClient); pendingInvoicesTotal = await ClinicService.GetPendingInvoiceTotalAsync(); pendingFeeClientIds = (await ClinicService.GetClientsWithPendingInvoicesAsync()).ToHashSet(StringComparer.Ordinal); }
+    private async Task MarkPaid(int invoiceId) { await ClinicService.MarkInvoiceAsPaidAsync(invoiceId); if (selectedClient != null) await InspectClient(selectedClient); pendingInvoicesTotal = await ClinicService.GetPendingInvoiceTotalAsync(); pendingFeeClientIds = (await ClinicService.GetClientsWithPendingInvoicesAsync()).ToHashSet(StringComparer.Ordinal); }
 
     private void StartEditUser(ClientProfile client)
     {
@@ -1314,11 +1414,10 @@
         newEmail = client.User?.Email ?? "";
         newPhone = client.User?.PhoneNumber ?? "";
         newNotes = client.DoctorNotes ?? "";
-        newRole = "Client";
         NavigateToTab("add");
     }
 
-    private void CancelEditUser() { editingUserId = null; newName = newEmail = newPhone = newNotes = ""; newRole = "Client"; }
+    private void CancelEditUser() { editingUserId = null; newName = newEmail = newPhone = newNotes = ""; }
 
     private async Task SaveEditUser()
     {
@@ -1342,55 +1441,187 @@
         } finally { creatingUser = false; }
     }
 
-    private async Task CreateUser()
+    private async Task LoadClientInvitationsAsync()
     {
-        creatingUser = true;
-        try {
-            if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail)) { createUserMessage = "Name and email are required."; createUserSuccess = false; return; }
-            if (ClinicService.CanonicalPhone(newPhone) == null) { createUserMessage = "Enter a valid WhatsApp number. It is required for account delivery and sign-in codes."; createUserSuccess = false; return; }
-            if (await UserManager.FindByEmailAsync(newEmail.Trim()) != null) { createUserMessage = "A user with this email already exists."; createUserSuccess = false; return; }
-            if (!string.IsNullOrWhiteSpace(newPhone) && await ClinicService.IsPhoneRegisteredAsync(newPhone)) { createUserMessage = "This mobile number already belongs to another account."; createUserSuccess = false; return; }
-            var password = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)) + "aA1!";
-            var user = new ApplicationUser { UserName = newEmail.Trim(), Email = newEmail.Trim(), EmailConfirmed = true, FullName = newName.Trim(), PhoneNumber = newPhone.Trim() };
-            var result = await UserManager.CreateAsync(user, password);
-            if (!result.Succeeded) { createUserMessage = string.Join(" ", result.Errors.Select(x => x.Description)); createUserSuccess = false; return; }
-            var roleResult = await UserManager.AddToRoleAsync(user, newRole);
-            if (!roleResult.Succeeded)
+        loadingInvitations = true;
+        invitationListError = "";
+        try { activeInvitations = await ClinicService.GetPendingClientInvitationsAsync(); }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not load active client invitations.");
+            invitationListError = "Could not load invitations. Try refreshing the list.";
+        }
+        finally { loadingInvitations = false; }
+    }
+
+    private async Task CheckInviteEmailAsync()
+    {
+        existingInviteClient = null;
+        invitationEmailHint = "";
+        var email = newEmail.Trim();
+        if (editingUserId != null || string.IsNullOrWhiteSpace(email) || !email.Contains('@')) return;
+
+        checkingInviteEmail = true;
+        try
+        {
+            var existingUser = await UserManager.FindByEmailAsync(email);
+            if (existingUser != null)
             {
-                await UserManager.DeleteAsync(user);
-                createUserMessage = string.Join(" ", roleResult.Errors.Select(x => x.Description));
-                createUserSuccess = false;
+                existingInviteClient = clients.FirstOrDefault(client => client.UserId == existingUser.Id);
+                invitationEmailHint = existingInviteClient != null
+                    ? "This email already has a client account. Open it below; a second invitation cannot be created."
+                    : "This email already belongs to an account, so it cannot be invited again.";
                 return;
             }
-            if (newRole == "Client") {
-                await ClinicService.EnsureClientProfileExistsAsync(user.Id, newStartWeight, newTargetWeight, newHeight);
-                var profile = await ClinicService.GetClientProfileByUserIdAsync(user.Id);
-                if (profile != null) { profile.DoctorNotes = newNotes; await ClinicService.UpdateClientProfileAsync(profile); }
-            }
-            lastCreatedEmail = user.Email!; lastCreatedPassword = password;
-            var credentialsMessage = $"Hello {user.FullName}, your ProTouch account is ready. Login: {user.Email}. Temporary password: {password}. You will also need the WhatsApp verification code at sign-in. Change this password after logging in.";
-            lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(user.PhoneNumber!, credentialsMessage);
-            if (ClinicService.GetWhatsAppMode() == "Twilio")
-            {
-                try
-                {
-                    await ClinicService.SendLoginCredentialsWhatsAppAsync(user.PhoneNumber!, credentialsMessage);
-                    lastCredentialWhatsAppLink = "";
-                    createUserMessage = $"{newRole} created and temporary login credentials sent to WhatsApp.";
-                }
-                catch (InvalidOperationException ex)
-                {
-                    createUserMessage = $"{newRole} created, but automatic WhatsApp delivery failed: {ex.Message} Use the WhatsApp button to send it manually.";
-                }
-            }
-            else
-            {
-                createUserMessage = $"{newRole} created. Open WhatsApp and tap Send to deliver the temporary login credentials.";
-            }
+
+            var existingInvitation = activeInvitations.FirstOrDefault(invitation =>
+                string.Equals(invitation.Email, email, StringComparison.OrdinalIgnoreCase));
+            if (existingInvitation != null)
+                invitationEmailHint = "An unused invitation already exists for this email. Regenerate it from Active invitations below to replace the old link.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not check the invitation email address.");
+        }
+        finally { checkingInviteEmail = false; }
+    }
+
+    private static string InvitationTimeLeft(ClientInvitation invitation)
+    {
+        var minutes = (int)Math.Ceiling((invitation.ExpiresAtUtc - DateTime.UtcNow).TotalMinutes);
+        return minutes <= 1 ? "Expires in under a minute" : $"Expires in {minutes} min";
+    }
+
+    private void SetInvitationDeliveryLink(ClientInvitation invitation)
+    {
+        var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
+        lastCreatedEmail = invitation.Email;
+        lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(invitation.PhoneNumber,
+            $"Hello {invitation.FullName}, ProTouch has invited you to activate your client account. Open this secure link and set your password: {activationUrl}");
+    }
+
+    private async Task SendInvitationEmailAsync(ClientInvitation invitation)
+    {
+        if (string.IsNullOrWhiteSpace(Configuration["Smtp:Host"]))
+        {
+            createUserMessage = "Invitation created. Email is not configured, so send the activation link via WhatsApp.";
+            createUserSuccess = false;
+            return;
+        }
+
+        createUserMessage = "Invitation created. Sending the activation email…";
+        try
+        {
+            var activationUrl = NavManager.ToAbsoluteUri($"/Account/ActivateInvitation?invitation={invitation.Id}").ToString();
+            await InvitationEmailSender.SendActivationLinkAsync(invitation.Email, activationUrl);
+            createUserMessage = "Invitation created and activation link emailed to the client.";
             createUserSuccess = true;
-            newName = newEmail = newPhone = newNotes = ""; newRole = "Client"; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
-            await LoadAdminDataAsync();
-        } finally { creatingUser = false; }
+        }
+        catch (OperationCanceledException)
+        {
+            createUserMessage = "Invitation created, but the email timed out. Use the WhatsApp link to send it, then check the SMTP settings.";
+            createUserSuccess = false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Invitation was created, but activation email delivery failed.");
+            createUserMessage = "Invitation created, but the email could not be sent. Use the WhatsApp link to send it, then check the SMTP settings.";
+            createUserSuccess = false;
+        }
+    }
+
+    private async Task CreateClientInvitation()
+    {
+        if (creatingUser) return;
+        creatingUser = true;
+        createUserMessage = "Checking details and preparing the invitation…";
+        createUserSuccess = false;
+        lastCreatedEmail = "";
+        lastCredentialWhatsAppLink = "";
+        existingInviteClient = null;
+        invitationEmailHint = "";
+        try
+        {
+            if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(newEmail) || string.IsNullOrWhiteSpace(newPhone))
+            { createUserMessage = "Name, email and mobile number are required."; return; }
+            var existingUser = await UserManager.FindByEmailAsync(newEmail.Trim());
+            if (existingUser != null)
+            {
+                existingInviteClient = clients.FirstOrDefault(client => client.UserId == existingUser.Id);
+                createUserMessage = existingInviteClient != null
+                    ? "This email already belongs to a client account. Open the existing client below instead of creating a duplicate invitation."
+                    : "This email already belongs to an account. A second invitation cannot be created for it.";
+                return;
+            }
+            if (await ClinicService.IsPhoneRegisteredAsync(newPhone))
+            { createUserMessage = "This mobile number already belongs to an account."; return; }
+
+            var invitation = await ClinicService.CreateClientInvitationAsync(newName, newEmail, newPhone, newStartWeight, newTargetWeight, newHeight, newNotes);
+            SetInvitationDeliveryLink(invitation);
+            newName = newEmail = newPhone = newNotes = ""; newStartWeight = 70; newTargetWeight = 65; newHeight = 170;
+            await LoadClientInvitationsAsync();
+            await SendInvitationEmailAsync(invitation);
+        }
+        catch (Exception ex) { createUserMessage = ex.Message; createUserSuccess = false; }
+        finally { creatingUser = false; }
+    }
+
+    private async Task OpenExistingInviteClient()
+    {
+        if (existingInviteClient == null) return;
+        showPendingFeeClients = false;
+        clientStatusFilter = "all";
+        searchQuery = "";
+        activeTab = "clients";
+        NavManager.NavigateTo("/admin-dashboard?tab=clients");
+        await InspectClient(existingInviteClient);
+    }
+
+    private async Task RegenerateInvitation(ClientInvitation current)
+    {
+        if (creatingUser) return;
+        creatingUser = true;
+        createUserSuccess = false;
+        try
+        {
+            var replacement = await ClinicService.CreateClientInvitationAsync(current.FullName, current.Email, current.PhoneNumber,
+                current.StartWeight, current.TargetWeight, current.Height, current.DoctorNotes);
+            SetInvitationDeliveryLink(replacement);
+            await LoadClientInvitationsAsync();
+            await SendInvitationEmailAsync(replacement);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not regenerate client invitation {InvitationId}.", current.Id);
+            createUserMessage = "Could not regenerate this invitation. Refresh the list and try again.";
+            createUserSuccess = false;
+        }
+        finally { creatingUser = false; }
+    }
+
+    private Guid? deletingInvitationId;
+    private async Task DeleteInvitation(Guid invitationId)
+    {
+        if (creatingUser || deletingInvitationId.HasValue) return;
+        deletingInvitationId = invitationId;
+        invitationListError = "";
+        try
+        {
+            await ClinicService.DeleteClientInvitationAsync(invitationId);
+            var removedEmail = activeInvitations.FirstOrDefault(invitation => invitation.Id == invitationId)?.Email;
+            activeInvitations.RemoveAll(invitation => invitation.Id == invitationId);
+            if (string.Equals(lastCreatedEmail, removedEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                lastCreatedEmail = "";
+                lastCredentialWhatsAppLink = "";
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not remove client invitation {InvitationId}.", invitationId);
+            invitationListError = "Could not remove the invitation. Refresh the list and try again.";
+        }
+        finally { deletingInvitationId = null; }
     }
 
     // Visit CRUD (Task 9.1)
@@ -1477,41 +1708,61 @@
     // Task 5.3 / 5.4: Load settings from DB
     private async Task LoadSettingsAsync()
     {
-        settingsMode = await ClinicService.GetSettingAsync("WhatsApp:Mode") ?? ClinicService.GetWhatsAppMode();
-        settingsBulkProvider = await ClinicService.GetSettingAsync("WhatsApp:BulkProvider") ?? "Existing";
-        settingsSid = await ClinicService.GetSettingAsync("WhatsApp:Twilio:AccountSid") ?? "";
-        settingsToken = await ClinicService.GetSettingAsync("WhatsApp:Twilio:AuthToken") ?? "";
-        settingsFrom = await ClinicService.GetSettingAsync("WhatsApp:Twilio:From") ?? "";
+        settingsMode = (await ClinicService.GetSettingAsync("WhatsApp:Mode")) == "MSG91" ? "MSG91" : "Mock";
+        settingsAuthKey = "";
+        settingsAuthKeyConfigured = ClinicService.HasMsg91AuthKey();
+        settingsOtpTemplateId = await ClinicService.GetSettingAsync("MSG91:OtpTemplateId") ?? "";
+        settingsWhatsAppNumber = await ClinicService.GetSettingAsync("MSG91:WhatsAppIntegratedNumber") ?? "";
+        settingsWhatsAppTemplate = await ClinicService.GetSettingAsync("MSG91:WhatsAppTemplateName") ?? "";
+        settingsWhatsAppLanguage = await ClinicService.GetSettingAsync("MSG91:WhatsAppTemplateLanguage") ?? "en";
         settingsClinicNum = await ClinicService.GetSettingAsync("WhatsApp:ClinicNumber") ?? "";
         settingsBulkDelay = int.TryParse(await ClinicService.GetSettingAsync("WhatsApp:BulkDelayMs"), out var delay) ? delay : 1000;
         settingsOptOut = await ClinicService.GetSettingAsync("WhatsApp:OptOutFooter") ?? "";
-        campaignMetaTemplateName = await ClinicService.GetSettingAsync("WhatsApp:Meta:BulkTemplateName") ?? "";
-        campaignMetaTemplateLanguage = await ClinicService.GetSettingAsync("WhatsApp:Meta:BulkTemplateLanguage") ?? "en_US";
     }
 
     // Task 5.5: Save settings to DB
     private async Task SaveSettingsAsync()
     {
         settingsSaveMsg = "";
-        try
+        if (settingsBulkDelay < 100 || settingsBulkDelay > 60000)
         {
-            await ClinicService.SetSettingAsync("WhatsApp:Mode", settingsMode);
-            await ClinicService.SetSettingAsync("WhatsApp:BulkProvider", settingsBulkProvider);
-            await ClinicService.SetSettingAsync("WhatsApp:Twilio:AccountSid", settingsSid);
-            await ClinicService.SetSettingAsync("WhatsApp:Twilio:AuthToken", settingsToken);
-            await ClinicService.SetSettingAsync("WhatsApp:Twilio:From", settingsFrom);
-            await ClinicService.SetSettingAsync("WhatsApp:ClinicNumber", settingsClinicNum);
-            if (settingsBulkDelay < 100 || settingsBulkDelay > 60000)
+            settingsSaveMsg = "The pause between messages must be between 100 and 60,000 ms.";
+            settingsSaveSuccess = false;
+            StateHasChanged();
+            return;
+        }
+        if (settingsMode == "MSG91")
+        {
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(settingsAuthKey) && !settingsAuthKeyConfigured) missing.Add("Auth Key");
+            if (string.IsNullOrWhiteSpace(settingsOtpTemplateId)) missing.Add("SMS OTP template ID");
+            if (string.IsNullOrWhiteSpace(settingsWhatsAppNumber)) missing.Add("integrated WhatsApp number");
+            if (string.IsNullOrWhiteSpace(settingsWhatsAppTemplate)) missing.Add("WhatsApp template name");
+            if (string.IsNullOrWhiteSpace(settingsClinicNum)) missing.Add("clinic test number");
+            if (missing.Count > 0)
             {
-                settingsSaveMsg = "The pause between messages must be between 100 and 60,000 ms.";
+                settingsSaveMsg = "Complete these MSG91 settings before enabling live mode: " + string.Join(", ", missing) + ".";
                 settingsSaveSuccess = false;
                 StateHasChanged();
                 return;
             }
+        }
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(settingsAuthKey))
+            {
+                await ClinicService.SetSettingAsync("MSG91:AuthKey", settingsAuthKey.Trim());
+                settingsAuthKey = "";
+                settingsAuthKeyConfigured = true;
+            }
+            await ClinicService.SetSettingAsync("MSG91:OtpTemplateId", settingsOtpTemplateId);
+            await ClinicService.SetSettingAsync("MSG91:WhatsAppIntegratedNumber", settingsWhatsAppNumber);
+            await ClinicService.SetSettingAsync("MSG91:WhatsAppTemplateName", settingsWhatsAppTemplate);
+            await ClinicService.SetSettingAsync("MSG91:WhatsAppTemplateLanguage", settingsWhatsAppLanguage);
+            await ClinicService.SetSettingAsync("WhatsApp:ClinicNumber", settingsClinicNum);
             await ClinicService.SetSettingAsync("WhatsApp:BulkDelayMs", settingsBulkDelay.ToString());
             await ClinicService.SetSettingAsync("WhatsApp:OptOutFooter", settingsOptOut ?? "");
-            await ClinicService.SetSettingAsync("WhatsApp:Meta:BulkTemplateName", campaignMetaTemplateName ?? "");
-            await ClinicService.SetSettingAsync("WhatsApp:Meta:BulkTemplateLanguage", campaignMetaTemplateLanguage ?? "en_US");
+            await ClinicService.SetSettingAsync("WhatsApp:Mode", settingsMode);
             settingsSaveMsg = "Settings saved successfully.";
             settingsSaveSuccess = true;
         }
@@ -1523,10 +1774,18 @@
         StateHasChanged();
     }
 
-    // Task 5.5: Test Twilio / Mock connection
-    private async Task TestTwilioConnectionAsync()
+    // Test MSG91 / Mock connection
+    private async Task TestMsg91ConnectionAsync()
     {
         settingsTestMsg = "";
+        await SaveSettingsAsync();
+        if (!settingsSaveSuccess)
+        {
+            settingsTestMsg = settingsSaveMsg;
+            settingsTestSuccess = false;
+            StateHasChanged();
+            return;
+        }
         try
         {
             if (string.IsNullOrWhiteSpace(settingsClinicNum))
@@ -1548,33 +1807,11 @@
         StateHasChanged();
     }
 
-    private async Task TestWhatsAppConnectionAsync()
-    {
-        if (settingsBulkProvider != "Meta")
-        {
-            await TestTwilioConnectionAsync();
-            return;
-        }
-
-        settingsTestMsg = "";
-        try
-        {
-            settingsTestMsg = await ClinicService.CheckMetaWhatsAppConnectionAsync();
-            settingsTestSuccess = true;
-        }
-        catch (Exception ex)
-        {
-            settingsTestMsg = "Meta connection check failed: " + ex.Message;
-            settingsTestSuccess = false;
-        }
-        StateHasChanged();
-    }
-
     // Meal delete (Task 9.6)
     private async Task DeleteMealLog(int id)
     {
         mealDeleteErrors.Remove(id);
-        try { await ClinicService.DeleteDailyLogAsync(id); await LoadMealLogs(); }
+        try { await ClinicService.DeleteMealSubmissionAsync(id); await LoadMealLogs(); }
         catch (Exception ex) { mealDeleteErrors[id] = ex.Message; StateHasChanged(); }
     }
 
@@ -1634,20 +1871,22 @@
         sendingCampaign = true; campaignSent = 0; campaignFailed = 0; campaignTotal = csvRecipients.Count;
         try
         {
-            var progress = new Progress<(int sent, int failed, int total)>(r => { campaignSent = r.sent; campaignFailed = r.failed; campaignTotal = r.total; InvokeAsync(StateHasChanged); });
-            var result = await ClinicService.SendCsvWhatsAppCampaignAsync(
-                "CSV broadcast", campaignText, csvRecipients, progress,
-                useMetaCloudApi: settingsBulkProvider == "Meta",
-                metaTemplateName: campaignMetaTemplateName,
-                metaTemplateLanguage: campaignMetaTemplateLanguage,
-                recipientsConsented: campaignOptInConfirmed);
+            var lastProgressRender = DateTime.UtcNow;
+            var progress = new Progress<(int sent, int failed, int total)>(r =>
+            {
+                campaignSent = r.sent; campaignFailed = r.failed; campaignTotal = r.total;
+                if (r.sent == r.total || r.sent % 10 == 0 || DateTime.UtcNow - lastProgressRender >= TimeSpan.FromMilliseconds(500))
+                {
+                    lastProgressRender = DateTime.UtcNow;
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            });
+            var result = await ClinicService.SendCsvWhatsAppCampaignAsync(campaignTemplateLabel, campaignText, csvRecipients, progress);
 
-            if (result.Mode == "Meta")
-                campaignSuccessMsg = $"Meta accepted {result.Sent} template messages." + (result.Skipped > 0 ? $" {result.Skipped} duplicates skipped." : "");
-            else if (result.Mode != "Twilio")
-                campaignSuccessMsg = $"Test run only: {result.Simulated} messages were simulated and nothing was sent. Switch the bulk provider to Meta Cloud API or set up Twilio to send for real.";
+            if (result.Mode != "MSG91")
+                campaignSuccessMsg = $"Test run only: {result.Simulated} messages were simulated and nothing was sent. Switch WhatsApp mode to MSG91 in Settings to send for real.";
             else if (result.Failed == 0)
-                campaignSuccessMsg = $"Sent to {result.Sent} recipients." + (result.Skipped > 0 ? $" {result.Skipped} duplicates skipped." : "");
+                campaignSuccessMsg = $"Queued with MSG91 for {result.Sent} recipients." + (result.Skipped > 0 ? $" {result.Skipped} duplicates skipped." : "");
             else
                 campaignErrorMsg = $"Sent to {result.Sent}, {result.Failed} failed" + (result.Skipped > 0 ? $", {result.Skipped} duplicates skipped" : "") + ". See Recent activity for the reason.";
 
@@ -1656,19 +1895,23 @@
             {
                 csvRecipients = new(); campaignPreviews = new();
             }
-            await LoadAdminDataAsync();
+            if (result.Sent + result.Simulated > 0)
+            {
+                whatsappLogs = await ClinicService.GetRecentWhatsAppLogsAsync();
+                whatsappLogCount = await ClinicService.GetWhatsAppLogCountAsync();
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Bulk WhatsApp campaign failed");
-            campaignErrorMsg = ex is InvalidOperationException or ArgumentException
-                ? ex.Message
-                : "The campaign stopped unexpectedly. Check Recent activity to see who was messaged before retrying.";
+            campaignErrorMsg = "The campaign stopped unexpectedly. Check Recent activity to see who was messaged before retrying.";
         }
         finally { sendingCampaign = false; }
     }
 
-    private void UseDietTemplate() => campaignText = "Hello {{Name}}, this is your ProTouch Physio - Slimming Clinic diet reminder. Please follow your prescribed diet plan and update today's morning weight.";
+    private string campaignTemplateLabel = "CSV broadcast";
+    private void UseFeeTemplate() { campaignTemplateLabel = "Fee reminder"; campaignText = "Hello {{Name}}, this is a friendly reminder from ProTouch Physio - Slimming Clinic to check any pending clinic fees. Please contact us if you have already paid."; }
+    private void UseDietTemplate() { campaignTemplateLabel = "Diet reminder"; campaignText = "Hello {{Name}}, this is your ProTouch Physio - Slimming Clinic diet reminder. Please follow your prescribed diet plan and update today's morning weight."; }
 
     // Diet Plan Panel methods (Requirements 9, 10, 11)
     private void OpenDietPanel()
@@ -1752,8 +1995,8 @@
             new("Active Clients",    clients.Count(c => c.IsActive).ToString(),         "users", "#008d36", "—", "clients"),
             new("Today's Visits",    todayAttendanceCount.ToString(),                    "pulse", "#7c1b68", "—", "visits"),
             new("Pending Bookings",  pendingBookingsCount.ToString(),                    "cal", "#b58900", "—", "bookings"),
-            new("Pending Fees",      $"₹{pendingInvoicesCount}",                        "rupee", "#d6343b", "—", "clients"),
-            new("WhatsApp Sent",     whatsappLogs.Count.ToString(),                      "chat", "#2563eb", "—", "whatsapp"),
+            new("Pending Fees",      $"₹{pendingInvoicesTotal:N0}",                     "rupee", "#d6343b", "—", "clients"),
+            new("WhatsApp Sent",     whatsappLogCount.ToString(),                        "chat", "#2563eb", "—", "whatsapp"),
         };
     }
 
@@ -1773,7 +2016,7 @@
             .Take(8)
             .Select(b => new ActivityItem(
                 $"Booking: {b.FullName} ({b.ServiceType})",
-                b.PreferredDate.ToString("dd MMM yyyy"),
+                TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(b.PreferredDate, DateTimeKind.Utc), GetIst()).ToString("dd MMM yyyy, h:mm tt"),
                 b.SubmittedAt,
                 "booking"));
 
@@ -1997,7 +2240,7 @@
         return (campaignText ?? "").Replace("{{Name}}", name).Replace("{Name}", name);
     }
 
-    private void UseAppointmentTemplate() => campaignText = "Hello {{Name}}, a reminder about your appointment at ProTouch Physio - Slimming Clinic. Please reply to confirm.";
+    private void UseAppointmentTemplate() { campaignTemplateLabel = "Appointment reminder"; campaignText = "Hello {{Name}}, a reminder about your appointment at ProTouch Physio - Slimming Clinic. Please reply to confirm."; }
     private void InsertNameToken() => campaignText = (campaignText ?? "") + "{{Name}}";
 
     // Line chart of weight over time with a dashed target line, drawn to one scale.
@@ -2043,6 +2286,18 @@
     {
         activeTab = tab;
         NavManager.NavigateTo($"/admin-dashboard?tab={tab}");
+    }
+
+    private async Task OpenPendingFees()
+    {
+        showPendingFeeClients = true;
+        clientStatusFilter = "all";
+        searchQuery = string.Empty;
+        activeTab = "clients";
+        NavManager.NavigateTo("/admin-dashboard?tab=clients");
+        var firstClientWithPendingFees = clients.FirstOrDefault(client => pendingFeeClientIds.Contains(client.UserId));
+        if (firstClientWithPendingFees != null)
+            await InspectClient(firstClientWithPendingFees);
     }
 
     private static string GetGreeting()

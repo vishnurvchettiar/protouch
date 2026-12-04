@@ -8,7 +8,10 @@ public class AppStorageTests
     [InlineData("Data Source=/var/data/app.db", "/srv/app", "/var/data")]
     [InlineData("Data Source=Data/app.db", "/srv/app", "/srv/app/Data")]
     public void Folder_IsTheOneThatHoldsTheDatabase(string conn, string contentRoot, string expected)
-        => Assert.Equal(expected, AppStorage.FolderFromConnectionString(conn, contentRoot));
+    {
+        var platformExpected = expected.Replace('/', Path.DirectorySeparatorChar);
+        Assert.Equal(platformExpected, AppStorage.FolderFromConnectionString(conn, contentRoot));
+    }
 
     [Theory]
     [InlineData("Data Source=:memory:")]

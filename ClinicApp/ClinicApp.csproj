@@ -19,7 +19,6 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="9.0.19" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
     <PackageReference Include="MongoDB.EntityFrameworkCore" Version="9.1.5" />
-    <PackageReference Include="Twilio" Version="5.72.0" />
   </ItemGroup>
 
 </Project>

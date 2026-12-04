@@ -14,7 +14,7 @@ public class WhatsAppBulkFixTests
     [InlineData("whatsapp:+919876543210", "whatsapp:+919876543210")]
     [InlineData("12345", null)]
     [InlineData("", null)]
-    public void ToWhatsAppAddress_BuildsTwilioAddress(string input, string? expected)
+    public void ToWhatsAppAddress_BuildsWhatsAppAddress(string input, string? expected)
     {
         Assert.Equal(expected, ClinicService.ToWhatsAppAddress(input));
     }
@@ -72,7 +72,7 @@ public class WhatsAppBulkFixTests
         Assert.Equal(2, result.Simulated);
         Assert.Equal(1, result.Skipped);
         Assert.Equal(0, result.Failed);
-        Assert.NotEqual("Twilio", result.Mode);
+        Assert.Equal("Mock", result.Mode);
     }
 
     [Fact]

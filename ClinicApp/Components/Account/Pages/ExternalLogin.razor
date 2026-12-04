@@ -119,11 +119,8 @@
             RedirectManager.RedirectTo("Account/Lockout");
         }
 
-        // If the user does not have an account, then ask the user to create an account.
-        if (externalLoginInfo.Principal.HasClaim(c => c.Type == ClaimTypes.Email))
-        {
-            Input.Email = externalLoginInfo.Principal.FindFirstValue(ClaimTypes.Email) ?? "";
-        }
+        // External identity providers cannot create client accounts; all accounts require a clinic invite and phone OTP.
+        RedirectManager.RedirectToWithStatus("Account/Login", "Please activate your clinic invitation and verify your mobile number before signing in.", HttpContext);
     }
 
     private async Task OnValidSubmitAsync()

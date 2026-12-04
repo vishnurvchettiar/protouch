@@ -35,6 +35,7 @@ public static class DbInitializer
         {
             var mongoDatabase = scope.ServiceProvider.GetRequiredService<IMongoDatabase>();
             await InitializeMongoDatabaseAsync(db, mongoDatabase, logger);
+            await BackfillMongoMealSubmissionsAsync(db, logger);
         }
         else
             await db.Database.EnsureCreatedAsync();
@@ -358,5 +359,25 @@ public static class DbInitializer
             "MongoDB Atlas database {DatabaseName} is reachable; prepared {CollectionCount} collections.",
             mongoDatabase.DatabaseNamespace.DatabaseName,
             collectionNames.Length);
+    }
+
+    private static async Task BackfillMongoMealSubmissionsAsync(ApplicationDbContext db, ILogger logger)
+    {
+        const string migrationKey = "Internal:Migration:MealSubmissionsV1";
+        if (await db.Settings.AnyAsync(setting => setting.Key == migrationKey)) return;
+
+        var legacyMeals = await db.DailyLogs
+            .Where(log => log.MealPhotoUrl != null && log.MealPhotoUrl != string.Empty)
+            .ToListAsync();
+        db.MealSubmissions.AddRange(legacyMeals.Select(log => new MealSubmission
+        {
+            UserId = log.UserId,
+            PhotoUrl = log.MealPhotoUrl,
+            Notes = log.DietNotes ?? string.Empty,
+            SubmittedAtUtc = log.LoggedAt
+        }));
+        db.Settings.Add(new Setting { Key = migrationKey, Value = DateTime.UtcNow.ToString("O") });
+        await db.SaveChangesAsync();
+        logger.LogInformation("Copied {Count} legacy meal photos into Meal Review records.", legacyMeals.Count);
     }
 }

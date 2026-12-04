@@ -8,6 +8,20 @@ namespace ClinicApp.Tests;
 /// <summary>One-time codes for sign up and password reset, and one account per mobile number.</summary>
 public class OtpAndDuplicateTests
 {
+    private static async Task AddOtpAccountAsync(ApplicationDbContext db, string phone)
+    {
+        var canonicalPhone = ClinicService.CanonicalPhone(phone)!;
+        db.Users.Add(new ApplicationUser
+        {
+            Id = $"otp-test-{canonicalPhone}",
+            UserName = $"{canonicalPhone}@example.test",
+            Email = $"{canonicalPhone}@example.test",
+            FullName = "OTP Test Client",
+            PhoneNumber = canonicalPhone
+        });
+        await db.SaveChangesAsync();
+    }
+
     [Theory]
     [InlineData("9876543210", "919876543210")]
     [InlineData("+91 98765 43210", "919876543210")]
@@ -55,6 +69,7 @@ public class OtpAndDuplicateTests
     public async Task Otp_CorrectCodeWorksOnce()
     {
         var db = TestDbFactory.CreateInMemoryDb();
+        await AddOtpAccountAsync(db, "9876543210");
         var service = TestDbFactory.CreateClinicService(db);
 
         var sent = await service.SendOtpAsync("9876543210");
@@ -72,6 +87,7 @@ public class OtpAndDuplicateTests
     public async Task Otp_IsStoredHashedAndNeverLogged()
     {
         var db = TestDbFactory.CreateInMemoryDb();
+        await AddOtpAccountAsync(db, "9876543211");
         var service = TestDbFactory.CreateClinicService(db);
 
         var sent = await service.SendOtpAsync("9876543211");
@@ -91,6 +107,7 @@ public class OtpAndDuplicateTests
     public async Task Otp_WrongCodesAreCountedAndLockTheNumber()
     {
         var db = TestDbFactory.CreateInMemoryDb();
+        await AddOtpAccountAsync(db, "9876543212");
         var service = TestDbFactory.CreateClinicService(db);
         var sent = await service.SendOtpAsync("9876543212");
         var wrong = sent.TestCode == "000000" ? "111111" : "000000";
@@ -108,7 +125,9 @@ public class OtpAndDuplicateTests
     [Fact]
     public async Task Otp_CannotBeRequestedAgainStraightAway()
     {
-        var service = TestDbFactory.CreateClinicService(TestDbFactory.CreateInMemoryDb());
+        var db = TestDbFactory.CreateInMemoryDb();
+        await AddOtpAccountAsync(db, "9876543213");
+        var service = TestDbFactory.CreateClinicService(db);
         Assert.True((await service.SendOtpAsync("9876543213")).Sent);
 
         var second = await service.SendOtpAsync("9876543213");
@@ -120,6 +139,7 @@ public class OtpAndDuplicateTests
     public async Task Otp_OnlyTheNewestCodeWorks()
     {
         var db = TestDbFactory.CreateInMemoryDb();
+        await AddOtpAccountAsync(db, "9876543214");
         var service = TestDbFactory.CreateClinicService(db);
         var first = await service.SendOtpAsync("9876543214");
 
@@ -138,6 +158,7 @@ public class OtpAndDuplicateTests
     public async Task Otp_ExpiredCodeIsRefused()
     {
         var db = TestDbFactory.CreateInMemoryDb();
+        await AddOtpAccountAsync(db, "9876543215");
         var service = TestDbFactory.CreateClinicService(db);
         var sent = await service.SendOtpAsync("9876543215");
         foreach (var o in db.PhoneOtps) o.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);

@@ -53,6 +53,29 @@ public static class WhatsAppLogHelper
         }
     }
 
+    /// <summary>Returns per-recipient failure reasons from a campaign log, if present.</summary>
+    public static List<(string Recipient, string Error)> GetLogDetailErrors(string? logDetail)
+    {
+        if (string.IsNullOrWhiteSpace(logDetail)) return new();
+        try
+        {
+            var items = JsonSerializer.Deserialize<List<JsonElement>>(logDetail);
+            if (items == null) return new();
+            return items.Where(item =>
+                    item.TryGetProperty("Status", out var status) &&
+                    string.Equals(status.GetString(), "Failed", StringComparison.OrdinalIgnoreCase))
+                .Select(item =>
+                {
+                    var recipient = item.TryGetProperty("Name", out var name) ? name.GetString() : null;
+                    var error = item.TryGetProperty("Error", out var value) ? value.GetString()
+                        : item.TryGetProperty("Reason", out value) ? value.GetString() : null;
+                    return (string.IsNullOrWhiteSpace(recipient) ? "Recipient" : recipient!,
+                        string.IsNullOrWhiteSpace(error) ? "No provider reason was recorded." : error!);
+                }).ToList();
+        }
+        catch { return new(); }
+    }
+
     /// <summary>
     /// Formats a diet plan WhatsApp message for a specific client.
     /// </summary>

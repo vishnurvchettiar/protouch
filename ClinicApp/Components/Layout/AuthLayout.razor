@@ -18,7 +18,7 @@ else
 }
 
 @code {
-    // Login.razor renders its own full-viewport, two-column split-screen design
+    // These account pages render their own full-viewport, two-column split-screen design
     // (.pt-auth-split-page, min-height: 100vh) with its own two logo instances,
     // per Requirement 4.4's documented secondary-logo exception. Wrapping that
     // design inside the standard .pt-auth-card (max-width: 460px, padded,
@@ -27,7 +27,11 @@ else
     // a third time above Login's two page-local logos. Every other
     // Anonymous_Account_Page still receives the standard centered card and
     // single brand logo.
-    private bool IsFullBleedPage => CurrentRoute is "Account/Login" or "Account/Register" or "Account/ForgotPassword";
+    private bool IsFullBleedPage => CurrentRoute is "Account/Login"
+        or "Account/Register"
+        or "Account/ForgotPassword"
+        or "Account/ActivateInvitation"
+        or "Account/ResetPassword";
 
     // Register.razor renders a two-column field grid (.pt-auth-grid) intended
     // for a wider card. Rather than relying on the CSS :has() selector (which

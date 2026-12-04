@@ -147,6 +147,7 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services.AddScoped<ClinicApp.Services.ClinicService>();
 builder.Services.AddScoped<ClinicApp.Services.FileUploadService>();
 builder.Services.AddScoped<ClinicApp.Services.DietPlanDocumentService>();
+builder.Services.AddSingleton<ClinicApp.Services.AdminNotificationService>();
 builder.Services.AddHostedService<ClinicApp.Services.AppointmentReminderService>();
 
 // Task 14.3: Rate limiter for /book - 5 requests per IP per 60-minute window
@@ -166,7 +167,7 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddIdentityCore<ApplicationUser>(options => 
     {
         // Security focused defaults
-        options.SignIn.RequireConfirmedAccount = false; // Phone OTP is used for verification instead of email
+        options.SignIn.RequireConfirmedAccount = false; // Clinic invitations confirm email ownership before activation
         options.Password.RequireDigit = true;
         options.Password.RequiredLength = 8;
         options.Password.RequireNonAlphanumeric = false;
@@ -184,17 +185,24 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddSignInManager()
     .AddDefaultTokenProviders();
 
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
+    options.TokenLifespan = TimeSpan.FromHours(1));
+
 if (useMongo)
     builder.Services.AddScoped<IUserStore<ApplicationUser>, MongoCompatibleUserStore>();
 
 // Email sender selection
 if (!string.IsNullOrEmpty(builder.Configuration["Smtp:Host"]))
 {
-    builder.Services.AddSingleton<IEmailSender<ApplicationUser>, SmtpEmailSender>();
+    builder.Services.AddSingleton<SmtpEmailSender>();
+    builder.Services.AddSingleton<IEmailSender<ApplicationUser>>(services => services.GetRequiredService<SmtpEmailSender>());
+    builder.Services.AddSingleton<IClientInvitationEmailSender>(services => services.GetRequiredService<SmtpEmailSender>());
 }
 else
 {
-    builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+    builder.Services.AddSingleton<IdentityNoOpEmailSender>();
+    builder.Services.AddSingleton<IEmailSender<ApplicationUser>>(services => services.GetRequiredService<IdentityNoOpEmailSender>());
+    builder.Services.AddSingleton<IClientInvitationEmailSender>(services => services.GetRequiredService<IdentityNoOpEmailSender>());
 }
 
 var app = builder.Build();
@@ -351,6 +359,53 @@ app.MapGet("/uploads/{folder}/{name}", async (string folder, string name, Claims
     http.Response.Headers["Cache-Control"] = "private, max-age=300";
     return Results.File(file.Data, file.ContentType);
 }).RequireAuthorization();
+
+// Admins receive new booking requests without reloading the dashboard.
+app.MapGet("/admin-notifications", async (HttpContext context, ClinicApp.Services.AdminNotificationService notifications) =>
+{
+    context.Response.ContentType = "text/event-stream";
+    context.Response.Headers["Cache-Control"] = "no-cache, no-transform";
+    context.Response.Headers["X-Accel-Buffering"] = "no";
+    await context.Response.WriteAsync(": connected\n\n", context.RequestAborted);
+    await context.Response.Body.FlushAsync(context.RequestAborted);
+    var stream = notifications.Subscribe(context.RequestAborted).GetAsyncEnumerator(context.RequestAborted);
+    Task<bool>? next = null;
+    try
+    {
+        next = stream.MoveNextAsync().AsTask();
+        while (!context.RequestAborted.IsCancellationRequested)
+        {
+            var heartbeat = Task.Delay(TimeSpan.FromSeconds(20), context.RequestAborted);
+            if (await Task.WhenAny(next, heartbeat) == heartbeat)
+            {
+                if (context.RequestAborted.IsCancellationRequested) break;
+                await context.Response.WriteAsync(": keep-alive\n\n", context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
+                continue;
+            }
+            if (!await next) break;
+            var notification = stream.Current;
+            var json = System.Text.Json.JsonSerializer.Serialize(notification, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            await context.Response.WriteAsync($"data: {json}\n\n", context.RequestAborted);
+            await context.Response.Body.FlushAsync(context.RequestAborted);
+            next = stream.MoveNextAsync().AsTask();
+        }
+    }
+    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+    {
+        // A browser closing its EventSource cancels this request normally.
+    }
+    finally
+    {
+        // Finish a pending read before disposing its async iterator.
+        if (next is { IsCompleted: false })
+        {
+            try { await next; }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
+        }
+        await stream.DisposeAsync();
+    }
+}).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles = "Admin" });
 
 // Health endpoint — lets Render know the app is alive (avoids cold-start sleep)
 app.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow }));

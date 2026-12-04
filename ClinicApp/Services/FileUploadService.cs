@@ -69,6 +69,8 @@ public class FileUploadService
         {
             _logger.LogWarning("FileUploadService: rejected file '{Name}' with ext='{Ext}' mime='{Mime}'",
                 file.Name, extension, contentType);
+            if (extension is ".heic" or ".heif" || contentType is "image/heic" or "image/heif" or "image/heic-sequence" or "image/heif-sequence")
+                return (null, "This iPhone photo is in HEIC format. In iPhone Settings, choose Camera → Formats → Most Compatible, then select the photo again.");
             return (null, "Only JPG, JPEG, PNG and WebP images are allowed.");
         }
 
