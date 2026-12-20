@@ -342,7 +342,7 @@
     /* ---------------------------------------------------------------- home */
     function home(root) {
         var zh = $('.zh', root), mm = G.matchMedia();
-        var w1 = $('.hw1', zh), w2 = $('.hw2', zh), fr = $('.frame', zh), ov = $('.ov', zh), sd = $('.side', zh), ht = $('.hint', zh), tp = $('.top', zh), fi = $('.frame img', zh);
+        var w1 = $('.hw1', zh), w2 = $('.hw2', zh), bgw = $('.bgw', zh), fr = $('.frame', zh), ov = $('.ov', zh), sd = $('.side', zh), ht = $('.hint', zh), tp = $('.top', zh), fi = $('.frame img', zh);
         /* The photo is always full size; a crop mask (clip-path) opens from an arch to the whole screen.
            Animating width/height instead forces a re-layout and re-draw of a huge image on every scroll step. */
         var FULL = 'inset(0px 0px 0px 0px round 0px 0px 0px 0px)';
@@ -365,6 +365,7 @@
                 .to(w2, { xPercent: 80, opacity: 0, ease: 'power2.in', duration: 1 }, 0)
                 .fromTo(fr, { clipPath: archMask }, { clipPath: FULL, ease: 'power2.inOut', duration: 1.2 }, 0)
                 .to([sd, ht, tp], { opacity: 0, duration: .3 }, 0)
+                .to(bgw, { opacity: 0, duration: .3 }, .55)
                 .fromTo(fi, { x: shift, scale: s0 }, { x: 0, scale: 1.06, duration: 1.2 }, 0)
                 .to(ov, { opacity: 1, duration: .6 }, .9)
                 .from($$('h1, p, .prow', ov), { y: 50, opacity: 0, stagger: .12, duration: .6 }, .9);
@@ -376,6 +377,7 @@
                 .fromTo(fr, { clipPath: archMask }, { clipPath: FULL, duration: 1.2 }, 0)
                 .fromTo(fi, { x: shift, scale: s0 }, { x: 0, scale: 1.04, duration: 1.2 }, 0)
                 .to([ht, tp], { opacity: 0, duration: .3 }, 0)
+                .to(bgw, { opacity: 0, duration: .3 }, .55)
                 .to(ov, { opacity: 1, duration: .6 }, .9);
         });
         G.from(w1, { xPercent: -30, opacity: 0, duration: 1.4, ease: 'power4.out', delay: heroDelay });
