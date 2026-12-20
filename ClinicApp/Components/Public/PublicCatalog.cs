@@ -38,17 +38,17 @@ public static class PublicCatalog
             BannerGradient: "linear-gradient(135deg, #1a4d2e 0%, #2d7a44 100%)",
             HeroImage: "/images/clinic-gallery/gallery-49.jpeg",
             OverviewHeading: "Safe, science-backed slimming without the extremes.",
-            OverviewBody: "Our weight-loss programme combines European body-care technology with individual physiotherapy assessment. You lose weight at a healthy, sustainable rate with visible inch loss from the very first session — no starvation, no medicine, no surgery.",
+            OverviewBody: "Our weight-loss programme combines body-care technology with individual physiotherapy assessment. We welcome people of all ages for an assessment and tailor the plan to their needs. We focus on sustainable habits and long-term weight maintenance to help reduce weight regain.",
             KeyStats: new[]
             {
                 new StatItem("4–8 kg", "weight loss per month"),
                 new StatItem("2–5 in", "inch loss per session"),
                 new StatItem("0", "side effects"),
-                new StatItem("1st session", "visible results"),
+                new StatItem("Personalised", "progress tracking"),
             },
             Treatments: new[]
             {
-                new TreatmentItem("🔁", "LPG Endermologie", "Non-invasive mechanical massage that stimulates fat cells, boosts circulation and firms skin."),
+                new TreatmentItem("🔁", "Detoxification", "A relaxing body-care session focused on gentle massage and overall wellbeing. Your clinician can explain the options during your assessment."),
                 new TreatmentItem("📡", "RF Therapy", "Radio-frequency energy heats the deep skin layer to break down fat and tighten tissue."),
                 new TreatmentItem("🌡️", "Cryotherapy", "Targeted cold application that freezes and eliminates stubborn fat cells permanently."),
                 new TreatmentItem("💆", "Body Wraps", "Compression wraps combined with slimming serums to reduce water retention and tone the skin."),
@@ -60,7 +60,7 @@ public static class PublicCatalog
             {
                 "4–8 kg weight reduction per month",
                 "2–5 inches reduction per session/week",
-                "Measurable, visible results from the first session",
+                "Personalised progress tracking over time",
                 "No fasting, no medicine, no surgery, no side effects",
                 "Improved skin tone and firmness",
                 "Better posture and body confidence",
@@ -73,7 +73,7 @@ public static class PublicCatalog
                 "/images/clinic-gallery/gallery-49.jpeg",
                 "/images/clinic-gallery/gallery-58.jpeg",
             },
-            HeroBadges: new[] { "✓ No Surgery", "✓ No Fasting", "✓ ISO Certified", "✓ Results from Session 1" }
+            HeroBadges: new[] { "✓ No Surgery", "✓ No Fasting", "✓ ISO Certified", "✓ Personalised Care" }
         ),
 
         ["physiotherapy"] = new ServicePageData(

@@ -105,7 +105,7 @@ public class DailyLog
     public DateTime LoggedAt { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>A client account invitation that is activated only after phone OTP verification.</summary>
+/// <summary>A client account invitation that is activated through its time-limited invitation link.</summary>
 public class ClientInvitation
 {
     [Key]

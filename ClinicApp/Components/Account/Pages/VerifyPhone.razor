@@ -9,6 +9,7 @@
 @inject ClinicApp.Services.ClinicService ClinicService
 @inject UserManager<ApplicationUser> UserManager
 @inject SignInManager<ApplicationUser> SignInManager
+@inject IWebHostEnvironment Environment
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 
@@ -94,8 +95,23 @@
             statusMessage = "No phone number provided to resend OTP.";
             return;
         }
-        await ClinicService.GeneratePhoneOtpAsync(Input.Phone);
-        statusMessage = "A new OTP has been sent (simulated).";
+        if (!Environment.IsDevelopment() && ClinicService.GetWhatsAppMode() != "Twilio")
+        {
+            statusMessage = "Phone verification is temporarily unavailable. Please contact the clinic.";
+            return;
+        }
+
+        try
+        {
+            var testCode = await ClinicService.GeneratePhoneOtpAsync(Input.Phone);
+            statusMessage = Environment.IsDevelopment() && !string.IsNullOrEmpty(testCode)
+                ? $"Development test code: {testCode}"
+                : "A new verification code has been sent to your phone.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            statusMessage = ex.Message;
+        }
     }
 
     private sealed class InputModel

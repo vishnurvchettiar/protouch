@@ -13,7 +13,7 @@
             <img decoding="async" src="@heroImages[0].ImagePath" alt="@heroImages[0].Caption" />
         </div>
         <div class="side">
-            <div><b>500+</b><span>patients served</span></div>
+            <div><b>5000+</b><span>patients served</span></div>
             <div><b>ISO</b><span>9001:2015 certified</span></div>
         </div>
         <div class="ov">
@@ -34,7 +34,7 @@
     <section class="sec lt" style="padding-top:clamp(30px,5vw,70px)">
         <div class="c">
             <div class="eb" data-rv><i></i>Our belief</div>
-            <p class="st" data-hl>ProTouch is built on a simple idea: <span class="chip">care</span> should be personal, hands-on and honest. Led by Dr. Manjari, our ISO 9001:2015 certified clinic has served 500+ patients, helping them lose weight, ease pain and feel well without fasting, medicine or surgery.</p>
+            <p class="st" data-hl>ProTouch is built on a simple idea: <span class="chip">care</span> should be personal, hands-on and honest. Led by Dr. Manjari, our ISO 9001:2015 certified clinic has served 5000+ patients, helping them lose weight, ease pain and feel well without fasting, medicine or surgery.</p>
             <div class="circ" data-st>
                 @for (var i = 0; i < socialProofStats.Count; i++)
                 {
@@ -59,7 +59,7 @@
     <section class="sec dk" id="services" style="padding-top:clamp(30px,5vw,70px)">
         <div class="c">
             <div class="eb" data-rv><i></i>Our services</div>
-            <h2 class="h" data-split>Four programmes, <em>stacked</em> with care.</h2>
+            <h2 class="h" data-split>Four programmes, <em data-no-split>stacked</em> with care.</h2>
             <div style="margin-top:60px">
                 @foreach (var svc in serviceCards)
                 {
@@ -99,7 +99,7 @@
                         var tab = bodyPartTabs[i];
                         <button class="tab @(i == 0 ? "on" : "")" type="button" role="tab"
                                 aria-selected="@(i == 0 ? "true" : "false")"
-                                data-t="@tab.Label" data-desc="@tab.Description">@tab.Label<span>@((i + 1).ToString("00"))</span></button>
+                                data-t="@tab.Label" data-desc="@tab.Description">@tab.Label</button>
                     }
                 </div>
             </div>
@@ -380,7 +380,7 @@
             "Expert in Physiotherapy, Rehabilitation & Sports Medicine",
             "Certified Yoga Therapist — Holistic & Nature Cure",
             "Height Increase Programs (up to 23 years of age)",
-            "10+ Years of Dedicated Clinical Practice",
+            "30+ Years of Dedicated Clinical Practice",
         };
 
         serviceCards = new List<ServiceCard>
@@ -407,8 +407,8 @@
         {
             new("4–8 kg",  "Weight Loss / Month"),
             new("2–5 in",  "Lost Per Session"),
-            new("500+",    "Patients Served"),
-            new("10+",     "Years of Experience"),
+            new("5000+",   "Patients Served"),
+            new("30+",     "Years of Experience"),
         };
 
         testimonials = new List<Testimonial>

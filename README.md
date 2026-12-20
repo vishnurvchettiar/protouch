@@ -62,6 +62,22 @@ Choose **MSG91 (live)** and save. Keep the mode on **Test (simulated)** until th
 
 The OTP endpoint sends SMS through MSG91. The admin WhatsApp center sends approved MSG91 templates in batches of up to 100 recipients; configure the WhatsApp template with a single body variable for the personalized campaign message. WhatsApp template approval and an integrated WhatsApp Business number are required by MSG91 before live delivery.
 
+Admin-created accounts require a valid WhatsApp number and receive a cryptographically random temporary password. With live Twilio delivery enabled, the app sends the login and temporary password through WhatsApp; credential messages are not stored in the WhatsApp log. In Manual/Test mode, the admin dashboard provides a prefilled WhatsApp link and the admin must press **Send** in WhatsApp. Login and password-recovery require a one-time WhatsApp code. Production sign-in therefore requires working live WhatsApp delivery; test codes are shown only in Development.
+
+For Render, configure `WhatsApp__Mode=Twilio`, `WhatsApp__Twilio__AccountSid`, `WhatsApp__Twilio__AuthToken`, and `WhatsApp__Twilio__From` as environment variables, or enter the Twilio settings in the admin WhatsApp settings panel. Keep the auth token secret. Twilio/WhatsApp may require an approved template when the recipient has not recently messaged the clinic.
+
+### Meta Cloud API for bulk WhatsApp campaigns
+
+Bulk campaigns can use Meta Cloud API separately from the provider used for login OTP delivery. In the admin **Settings** page, choose **Meta Cloud API** under **Bulk provider**. Configure these secrets in the Render service environment (do not save the access token in MongoDB or source control):
+
+- `WhatsApp__Meta__AccessToken` — a durable Meta system-user access token with `business_management`, `whatsapp_business_management`, and `whatsapp_business_messaging` permissions and access to the clinic's WhatsApp account.
+- `WhatsApp__Meta__PhoneNumberId` — the business phone-number ID from Meta's WhatsApp API Setup panel (not the displayed phone number).
+- `WhatsApp__Meta__ApiVersion` — optional; defaults to `v27.0`.
+
+For each campaign, enter the exact approved template name and language code. The preview must match the approved template body; `{{Name}}` is sent as a body parameter. Meta template messages are required for proactive bulk messages outside the 24-hour customer-service window. Confirm every recipient opted in before sending. ProTouch caps Meta bulk campaigns at 100 accepted messages per India Standard Time day and records campaign results in `WhatsAppLogs`.
+
+Meta setup: create a Meta app with the WhatsApp use case, connect the clinic business phone number, create and approve the message template, then create a system-user access token and assign the WhatsApp assets. See [Meta Cloud API setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started/) and [WhatsApp pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/).
+
 ## Run
 
 From the solution directory:
@@ -97,6 +113,8 @@ If you have a SQLite backup with records you want to keep, configure `MONGODB_UR
 dotnet run --project ClinicApp\ClinicApp.csproj -- --migrate-sqlite "C:\path\to\app.db"
 ```
 
-The importer makes a temporary copy of SQLite, applies pending SQLite migrations to that copy, and imports Identity, clinic, booking, feedback, settings, and uploaded file records while preserving IDs. The source database is not modified. The Atlas target must be empty; the importer stops if it finds existing documents so it cannot overwrite live data. Render's free service does not provide shell access or persistent disks, so make a verified SQLite backup before switching a live service to MongoDB.
+The importer makes a temporary copy of SQLite, applies pending SQLite migrations to that copy, and merges Identity, clinic, booking, feedback, settings, and uploaded file records into Atlas while preserving IDs. The source database is not modified. Existing Atlas documents are not overwritten; records already present by primary or unique key are skipped, and source user-role links are mapped to the roles already in Atlas. The operation can be safely retried after an interrupted import. The SQLite source file must be available on the machine running the import, and `MONGODB_URI` must be configured locally without committing or sharing it. Render's free service does not provide shell access or persistent disks, so make a verified SQLite backup before switching a live service to MongoDB.
+
+The included SQLite file may contain demo accounts with publicly documented default passwords. Import those accounts only for testing, then immediately change their passwords before using the site for real clients.
 
 After deploying, verify that MongoDB Atlas shows the expected collections and that a test record still exists after a Render redeploy. The Atlas free cluster has a 0.5 GB storage cap; backups for free clusters are a separate optional feature and may not be available to every project. Since these records are important clinic and client data, keep a separate backup or use an Atlas tier with managed backups before relying on it for production. [Atlas free-cluster limits](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/) · [Atlas backup options](https://www.mongodb.com/docs/atlas/backup-restore-cluster/)

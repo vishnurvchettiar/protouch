@@ -59,6 +59,7 @@ builder.Services.AddSignalR(options =>
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthorization();
+builder.Services.AddHttpClient("MetaWhatsApp", client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddScoped<IdentityUserAccessor>();
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();

@@ -2,15 +2,21 @@
 @layout AuthLayout
 
 @using System.ComponentModel.DataAnnotations
+@using System.Text.Json
 @using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.DataProtection
 @using Microsoft.AspNetCore.Identity
 @using ClinicApp.Data
+@using ClinicApp.Services
 
 @inject SignInManager<ApplicationUser> SignInManager
 @inject UserManager<ApplicationUser> UserManager
 @inject ILogger<Login> Logger
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
+@inject ClinicService ClinicService
+@inject IDataProtectionProvider DataProtection
+@inject IWebHostEnvironment Environment
 
 <PageTitle>Login | ProTouch Physio - Slimming Clinic</PageTitle>
 
@@ -53,6 +59,39 @@
                     </div>
                 }
 
+                @if (step == "otp")
+                {
+                    <p class="lgx-sub">Enter the verification code sent to <strong>@maskedPhone</strong>.</p>
+                    @if (!string.IsNullOrWhiteSpace(otpMessage))
+                    {
+                        <div class="pt-auth-alert @(otpMessage.StartsWith("A new code", StringComparison.Ordinal) ? "pt-auth-alert--info" : "pt-auth-alert--error")" role="alert">@otpMessage</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(testCode) && Environment.IsDevelopment())
+                    {
+                        <div class="pt-auth-testcode" role="status">Development only: WhatsApp is in test mode. Code: <strong>@testCode</strong></div>
+                    }
+                    <EditForm Model="Otp" method="post" OnValidSubmit="VerifyLoginOtp" FormName="login-otp" autocomplete="off">
+                        <DataAnnotationsValidator />
+                        <input type="hidden" name="Otp.Token" value="@otpToken" />
+                        <div class="lgx-field pt-auth-field">
+                            <label for="Otp.Code">WhatsApp verification code</label>
+                            <InputText @bind-Value="Otp.Code" id="Otp.Code" class="lgx-input" type="text"
+                                       inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                                       pattern="[0-9]{6}" aria-required="true" placeholder="••••••" autofocus />
+                            <ValidationMessage For="() => Otp.Code" class="pt-auth-field-error lgx-err" />
+                        </div>
+                        <button type="submit" class="lgx-go" disabled="@_submitting">
+                            <span>Verify and sign in <b>→</b></span>
+                        </button>
+                    </EditForm>
+                    <EditForm Model="Resend" method="post" OnSubmit="ResendLoginOtp" FormName="login-otp-resend">
+                        <input type="hidden" name="Resend.Token" value="@otpToken" />
+                        <button type="submit" class="pt-auth-link-button">Resend code</button>
+                    </EditForm>
+                    <a class="pt-auth-link-button" href="Account/Login">Back to sign in</a>
+                }
+                else
+                {
                 <EditForm Model="Input" method="post" OnValidSubmit="LoginUser" FormName="login" autocomplete="off">
                     <DataAnnotationsValidator />
                     <ValidationSummary class="lgx-summary" role="alert" />
@@ -131,6 +170,7 @@
                         }
                     </button>
                 </EditForm>
+                }
 
                 <div class="lgx-alt">
                     <span>New here?</span>
@@ -143,13 +183,24 @@
 
 @code {
     private string? errorMessage;
+    private string? otpMessage;
+    private string? testCode;
+    private string maskedPhone = "your mobile number";
+    private string otpToken = "";
+    private string step = "credentials";
     private bool _submitting = false;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    [SupplyParameterFromForm]
+    [SupplyParameterFromForm(FormName = "login")]
     private InputModel Input { get; set; } = new();
+
+    [SupplyParameterFromForm(FormName = "login-otp")]
+    private OtpModel Otp { get; set; } = new();
+
+    [SupplyParameterFromForm(FormName = "login-otp-resend")]
+    private TokenModel Resend { get; set; } = new();
 
     [SupplyParameterFromQuery]
     private string? ReturnUrl { get; set; }
@@ -158,6 +209,25 @@
     {
         if (HttpMethods.IsGet(HttpContext.Request.Method))
             await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
+        else if (HttpContext.Request.HasFormContentType)
+        {
+            var form = await HttpContext.Request.ReadFormAsync();
+            if (form.ContainsKey("Otp.Token") || form.ContainsKey("Resend.Token"))
+                step = "otp";
+        }
+    }
+
+    private ITimeLimitedDataProtector OtpProtector =>
+        DataProtection.CreateProtector("ProTouch.LoginOtp.v1").ToTimeLimitedDataProtector();
+
+    private string ProtectPendingLogin(PendingLogin pending) =>
+        OtpProtector.Protect(JsonSerializer.Serialize(pending), TimeSpan.FromMinutes(5));
+
+    private PendingLogin? ReadPendingLogin(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
+        try { return JsonSerializer.Deserialize<PendingLogin>(OtpProtector.Unprotect(token)); }
+        catch { return null; }
     }
 
     public async Task LoginUser()
@@ -165,27 +235,46 @@
         _submitting = true;
         errorMessage = null;
 
-        var result = await SignInManager.PasswordSignInAsync(
-            Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: false);
+        var user = await UserManager.FindByEmailAsync(Input.Email.Trim());
+        var result = user == null
+            ? SignInResult.Failed
+            : await SignInManager.CheckPasswordSignInAsync(user, Input.Password, lockoutOnFailure: true);
 
         if (result.Succeeded)
         {
-            Logger.LogInformation("User logged in.");
+            var phone = ClinicService.CanonicalPhone(user!.PhoneNumber);
+            if (phone == null)
+            {
+                errorMessage = "This account has no valid WhatsApp number. Contact the clinic administrator.";
+                Input.Password = "";
+                _submitting = false;
+                return;
+            }
 
-            var loggedInUser = await UserManager.FindByEmailAsync(Input.Email);
-            var isAdmin = loggedInUser != null &&
-                          await UserManager.IsInRoleAsync(loggedInUser, "Admin");
+            if (!Environment.IsDevelopment() && ClinicService.GetWhatsAppMode() != "Twilio")
+            {
+                errorMessage = "WhatsApp verification is not configured. Contact the clinic administrator.";
+                Input.Password = "";
+                _submitting = false;
+                return;
+            }
 
-            var useReturnUrl = !string.IsNullOrEmpty(ReturnUrl)
-                && ReturnUrl.StartsWith("/")
-                && !ReturnUrl.StartsWith("//")
-                && !(ReturnUrl.Contains("admin-dashboard") && !isAdmin)
-                && !ReturnUrl.Contains("AccessDenied");
+            var sent = await ClinicService.SendOtpAsync("+" + phone);
+            if (!sent.Sent)
+            {
+                errorMessage = sent.Error ?? "We could not send a verification code. Please try again.";
+                Input.Password = "";
+                _submitting = false;
+                return;
+            }
 
-            if (useReturnUrl)
-                RedirectManager.RedirectTo(ReturnUrl);
-            else
-                RedirectManager.RedirectTo(isAdmin ? "/admin-dashboard" : "/client-dashboard");
+            testCode = sent.TestCode;
+            maskedPhone = ClinicService.MaskPhone(phone);
+            otpToken = ProtectPendingLogin(new PendingLogin(user.Id, phone, Input.RememberMe, ReturnUrl));
+            otpMessage = null;
+            step = "otp";
+            _submitting = false;
+            return;
         }
         else if (result.RequiresTwoFactor)
         {
@@ -203,6 +292,95 @@
             Input.Password = "";
             _submitting = false;
         }
+    }
+
+    private async Task VerifyLoginOtp()
+    {
+        _submitting = true;
+        otpToken = Otp.Token;
+        var pending = ReadPendingLogin(otpToken);
+        if (pending == null)
+        {
+            step = "credentials";
+            otpMessage = "Your sign-in code expired. Please sign in again.";
+            _submitting = false;
+            return;
+        }
+
+        maskedPhone = ClinicService.MaskPhone(pending.Phone);
+        var check = await ClinicService.VerifyOtpAsync("+" + pending.Phone, Otp.Code);
+        if (!check.Ok)
+        {
+            otpMessage = check.Error ?? "That code is not valid. Request a new code and try again.";
+            Otp.Code = "";
+            _submitting = false;
+            return;
+        }
+
+        var user = await UserManager.FindByIdAsync(pending.UserId);
+        if (user == null || ClinicService.CanonicalPhone(user.PhoneNumber) != pending.Phone)
+        {
+            step = "credentials";
+            otpMessage = "We could not verify this sign-in. Please start again.";
+            _submitting = false;
+            return;
+        }
+
+        await SignInManager.SignInAsync(user, pending.RememberMe);
+        Logger.LogInformation("User completed password and WhatsApp OTP sign-in.");
+        var isAdmin = await UserManager.IsInRoleAsync(user, "Admin");
+        var returnUrl = pending.ReturnUrl;
+        var useReturnUrl = !string.IsNullOrEmpty(returnUrl)
+            && returnUrl.StartsWith("/")
+            && !returnUrl.StartsWith("//")
+            && !(returnUrl.Contains("admin-dashboard") && !isAdmin)
+            && !returnUrl.Contains("AccessDenied");
+        if (useReturnUrl) RedirectManager.RedirectTo(returnUrl!);
+        else RedirectManager.RedirectTo(isAdmin ? "/admin-dashboard" : "/client-dashboard");
+    }
+
+    private async Task ResendLoginOtp()
+    {
+        otpToken = Resend.Token;
+        var pending = ReadPendingLogin(otpToken);
+        if (pending == null)
+        {
+            step = "credentials";
+            otpMessage = "Your sign-in session expired. Please sign in again.";
+            return;
+        }
+
+        step = "otp";
+        maskedPhone = ClinicService.MaskPhone(pending.Phone);
+        if (!Environment.IsDevelopment() && ClinicService.GetWhatsAppMode() != "Twilio")
+        {
+            otpMessage = "WhatsApp verification is not configured. Contact the clinic administrator.";
+            return;
+        }
+
+        var sent = await ClinicService.SendOtpAsync("+" + pending.Phone);
+        if (!sent.Sent)
+        {
+            otpMessage = sent.Error ?? "We could not send another code yet.";
+            return;
+        }
+        testCode = sent.TestCode;
+        otpToken = ProtectPendingLogin(pending);
+        otpMessage = "A new code has been sent.";
+    }
+
+    private sealed record PendingLogin(string UserId, string Phone, bool RememberMe, string? ReturnUrl);
+
+    private sealed class OtpModel
+    {
+        public string Token { get; set; } = "";
+        [Required, RegularExpression(@"^\d{6}$", ErrorMessage = "Enter the 6-digit code.")]
+        public string Code { get; set; } = "";
+    }
+
+    private sealed class TokenModel
+    {
+        public string Token { get; set; } = "";
     }
 
     private sealed class InputModel
