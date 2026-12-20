@@ -47,7 +47,7 @@
                         }
                     });
                     c.parentNode.replaceChild(f, c);
-                } else if (c.nodeType === 1 && c.tagName !== 'BR') walk(c);
+                } else if (c.nodeType === 1 && c.tagName !== 'BR' && !c.hasAttribute('data-no-split')) walk(c);
             });
         })(el);
     }

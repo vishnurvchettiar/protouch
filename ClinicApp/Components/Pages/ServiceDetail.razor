@@ -67,6 +67,10 @@ else
                     <div class="eb" data-rv><i></i>Overview</div>
                     <h2 class="h" data-split>@s.OverviewHeading</h2>
                     <p class="b" data-rv>@s.OverviewBody</p>
+                    @if (s.Id == "weight-loss")
+                    {
+                        <p class="b" data-rv><strong>Our motto: Lose weight, not money.</strong></p>
+                    }
                 </div>
                 <ul class="out" data-st>
                     @foreach (var o in s.Outcomes)
