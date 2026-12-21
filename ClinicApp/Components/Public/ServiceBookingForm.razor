@@ -88,7 +88,8 @@ else
 
     private string fullName = "";
     private string phoneNumber = "";
-    private DateTime preferredDate = DateTime.Today.AddDays(1).AddHours(10);
+    private static readonly TimeZoneInfo ClinicTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+    private DateTime preferredDate = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, ClinicTimeZone).Date.AddDays(1).AddHours(10);
     private string notes = "";
     private string condition = "";
 
@@ -118,7 +119,7 @@ else
         { phoneError = "Enter a valid 10-digit Indian mobile number (starts 6–9)."; valid = false; }
 
         var now = DateTime.UtcNow;
-        var prefUtc = preferredDate.ToUniversalTime();
+        var prefUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(preferredDate, DateTimeKind.Unspecified), ClinicTimeZone);
         if (prefUtc < now.AddHours(1))
         { dateError = "Please choose a time at least 1 hour from now."; valid = false; }
         else if (prefUtc > now.AddDays(90))
