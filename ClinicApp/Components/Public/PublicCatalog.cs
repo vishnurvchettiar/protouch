@@ -181,7 +181,7 @@ public static class PublicCatalog
             KeyStats: new[]
             {
                 new StatItem("1–3 inches", "height increase possible for eligible growing clients"),
-                new StatItem("All ages", "for assessment"),
+                new StatItem("Up to 23", "years for height programme"),
                 new StatItem("100%", "clinician supervised"),
                 new StatItem("Custom", "plan per individual"),
             },
