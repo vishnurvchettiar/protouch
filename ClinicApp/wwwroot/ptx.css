@@ -548,9 +548,9 @@ html:has(.px),body:has(.px){background-image:none;background-attachment:scroll}
 .lgx-cluster{position:relative;aspect-ratio:1;max-width:520px;width:100%}
 .lgx-ci{position:absolute;border-radius:50%;overflow:hidden;border:6px solid var(--mist);box-shadow:0 30px 60px rgba(11,46,43,.16)}
 .lgx-ci{background-size:cover;background-position:center}
-.lgx-c1{width:76%;aspect-ratio:1;left:0;top:0;background-image:url(/images/homepage/weight-loss.png);background-position:36% center}
-.lgx-c2{width:40%;aspect-ratio:1;right:0;top:12%;background-image:url(/images/homepage/yoga.png)}
-.lgx-c3{width:28%;aspect-ratio:1;right:14%;bottom:0;background-image:url(/images/homepage/physiotherapy-session.png)}
+.lgx-c1{width:76%;aspect-ratio:1;left:0;top:0;background-image:url(/images/homepage/weight-loss.webp);background-position:36% center}
+.lgx-c2{width:40%;aspect-ratio:1;right:0;top:12%;background-image:url(/images/homepage/yoga.webp)}
+.lgx-c3{width:28%;aspect-ratio:1;right:14%;bottom:0;background-image:url(/images/homepage/physiotherapy-session.webp)}
 .lgx-quote{position:absolute;left:4%;bottom:6%;background:#fff;border-radius:22px;padding:16px 20px;box-shadow:0 24px 50px rgba(11,46,43,.16);max-width:260px;font-family:var(--f-d);font-size:19px;line-height:1.25}
 .lgx-quote small{display:block;font:600 11px var(--f-b);letter-spacing:.14em;text-transform:uppercase;color:var(--goldd);margin-top:6px}
 .lgx-eb{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:99px;background:var(--mist2);color:var(--teal2);font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
