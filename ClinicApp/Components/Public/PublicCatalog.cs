@@ -50,7 +50,7 @@ public static class PublicCatalog
             {
                 new TreatmentItem("🔁", "Detoxification", "A relaxing body-care session focused on overall wellbeing. Your clinician can explain the options during your assessment."),
                 new TreatmentItem("⚡", "EMS Therapy", "Electrical muscle stimulation uses gentle electrical pulses to stimulate muscle contractions. Your clinician can assess whether it fits your programme."),
-                new TreatmentItem("🌡️", "Cryotherapy", "Targeted cold application that freezes and eliminates stubborn fat cells permanently."),
+                new TreatmentItem("🌀", "Vacuum Therapy", "Controlled suction lifts and mobilises tissue during a body-care session. Your clinician will assess suitability for your goals."),
                 new TreatmentItem("💆", "Body Wraps", "Compression wraps combined with slimming serums to reduce water retention and tone the skin."),
                 new TreatmentItem("🔊", "Ultrasound Cavitation", "Ultrasound body contouring can be paired with RF therapy when appropriate. Your clinician will assess the treatment options for your goals."),
                 new TreatmentItem("💅", "Body Spa", "Deep relaxation treatment combining detox, exfoliation and nourishing body care."),
