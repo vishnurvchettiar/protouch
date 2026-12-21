@@ -91,7 +91,8 @@ else
 
     private string fullName = "";
     private string phoneNumber = "";
-    private DateTime preferredDate = DateTime.Today.AddDays(1).AddHours(10);
+    private static readonly TimeZoneInfo ClinicTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+    private DateTime preferredDate = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, ClinicTimeZone).Date.AddDays(1).AddHours(10);
     private string notes = "";
     private string selectedService = "";
 
@@ -146,7 +147,7 @@ else
         if (string.IsNullOrWhiteSpace(selectedService)) { serviceError = "Please select a service."; valid = false; }
 
         var now = DateTime.UtcNow;
-        var preferredUtc = preferredDate.ToUniversalTime();
+        var preferredUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(preferredDate, DateTimeKind.Unspecified), ClinicTimeZone);
         if (preferredUtc < now.AddHours(1)) { dateError = "Please select a date and time at least 1 hour in the future."; valid = false; }
         else if (preferredUtc > now.AddDays(90)) { dateError = "Preferred date must be within the next 90 days."; valid = false; }
 

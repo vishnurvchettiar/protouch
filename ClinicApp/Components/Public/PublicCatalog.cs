@@ -219,7 +219,7 @@ public static class PublicCatalog
     {
         ["weight-loss"] = new ServiceExtra(
             "Slimming",
-            "/images/homepage/weight-loss.png", "/images/clinic_hero.jpg", "/images/homepage/yoga.png",
+            "/images/homepage/weight-loss.webp", "/images/clinic_hero.jpg", "/images/homepage/yoga.webp",
             new[]
             {
                 ("Assess", "Body measurements, history and goals."),
@@ -237,7 +237,7 @@ public static class PublicCatalog
 
         ["physiotherapy"] = new ServiceExtra(
             "Physiotherapy",
-            "/images/homepage/physiotherapy-session.png", "/images/homepage/knee-leg.png", "/images/homepage/back-spine.png",
+            "/images/homepage/physiotherapy-session.webp", "/images/homepage/knee-leg.webp", "/images/homepage/back-spine.webp",
             new[]
             {
                 ("Examine", "A full assessment of pain, movement and history."),
@@ -255,7 +255,7 @@ public static class PublicCatalog
 
         ["yoga"] = new ServiceExtra(
             "Yoga & Wellness",
-            "/images/homepage/yoga.png", "/images/homepage/full-body-wellness.png", "/images/clinic_hero.jpg",
+            "/images/homepage/yoga.webp", "/images/homepage/full-body-wellness.webp", "/images/clinic_hero.jpg",
             new[]
             {
                 ("Understand", "Your condition, routine and goals."),
@@ -273,7 +273,7 @@ public static class PublicCatalog
 
         ["specialised"] = new ServiceExtra(
             "Specialised",
-            "/images/homepage/specialised-care.png", "/images/homepage/physiotherapy-session.png", "/images/homepage/yoga.png",
+            "/images/homepage/specialised-care.webp", "/images/homepage/physiotherapy-session.webp", "/images/homepage/yoga.webp",
             new[]
             {
                 ("Assess", "Eligibility, goals and a baseline measurement."),

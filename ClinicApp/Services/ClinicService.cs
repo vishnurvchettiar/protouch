@@ -505,17 +505,13 @@ public class ClinicService
     // ==========================================
     public async Task<List<DailyLog>> GetAllMealLogsAsync(int page = 1, int pageSize = 20)
     {
-        // Fetch all with photos - use client-side filter for compatibility with in-memory provider
-        var allLogs = await _db.DailyLogs
+        var filtered = await _db.DailyLogs
+            .Where(dl => dl.MealPhotoUrl != null && dl.MealPhotoUrl != "")
             .OrderByDescending(dl => dl.LogDate)
+            .ThenByDescending(dl => dl.Id)
+            .Skip((Math.Max(1, page) - 1) * Math.Clamp(pageSize, 1, 100))
+            .Take(Math.Clamp(pageSize, 1, 100))
             .ToListAsync();
-
-        // Filter client-side for non-empty photo URLs
-        var filtered = allLogs
-            .Where(dl => !string.IsNullOrEmpty(dl.MealPhotoUrl))
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToList();
 
         // Populate User navigation properties
         foreach (var log in filtered)
@@ -1012,6 +1008,7 @@ public class ClinicService
     // ==========================================
     public async Task DeleteClientDataAsync(string userId)
     {
+        _db.MealSubmissions.RemoveRange(_db.MealSubmissions.Where(m => m.UserId == userId));
         var logs = _db.DailyLogs.Where(d => d.UserId == userId);
         _db.DailyLogs.RemoveRange(logs);
 
