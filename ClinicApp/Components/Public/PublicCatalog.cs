@@ -38,7 +38,7 @@ public static class PublicCatalog
             BannerGradient: "linear-gradient(135deg, #1a4d2e 0%, #2d7a44 100%)",
             HeroImage: "/images/clinic-gallery/gallery-49.jpeg",
             OverviewHeading: "Safe, science-backed slimming without the extremes.",
-            OverviewBody: "Our weight-loss programme combines body-care technology with individual physiotherapy assessment. We welcome people of all ages for an assessment and tailor the plan to their needs. We focus on sustainable habits and long-term weight maintenance to help reduce weight regain.",
+            OverviewBody: "Our weight-loss programme combines body-care technology with individual physiotherapy assessment. We welcome people of all ages for an assessment and tailor the plan to their needs. We focus on sustainable habits and long-term weight maintenance to help you avoid regaining weight.",
             KeyStats: new[]
             {
                 new StatItem("4–8 kg", "weight loss per month"),
@@ -48,11 +48,11 @@ public static class PublicCatalog
             },
             Treatments: new[]
             {
-                new TreatmentItem("🔁", "Detoxification", "A relaxing body-care session focused on gentle massage and overall wellbeing. Your clinician can explain the options during your assessment."),
-                new TreatmentItem("📡", "RF Therapy", "Radio-frequency energy heats the deep skin layer to break down fat and tighten tissue."),
+                new TreatmentItem("🔁", "Detoxification", "A relaxing body-care session focused on overall wellbeing. Your clinician can explain the options during your assessment."),
+                new TreatmentItem("⚡", "EMS Therapy", "Electrical muscle stimulation uses gentle electrical pulses to stimulate muscle contractions. Your clinician can assess whether it fits your programme."),
                 new TreatmentItem("🌡️", "Cryotherapy", "Targeted cold application that freezes and eliminates stubborn fat cells permanently."),
                 new TreatmentItem("💆", "Body Wraps", "Compression wraps combined with slimming serums to reduce water retention and tone the skin."),
-                new TreatmentItem("🔊", "Ultrasound Cavitation", "Low-frequency ultrasound that breaks fat-cell membranes for natural lymphatic elimination."),
+                new TreatmentItem("🔊", "Ultrasound Cavitation", "Ultrasound body contouring can be paired with RF therapy when appropriate. Your clinician will assess the treatment options for your goals."),
                 new TreatmentItem("💅", "Body Spa", "Deep relaxation treatment combining detox, exfoliation and nourishing body care."),
             },
             SubServices: new[] { "Figure Correction", "Body Shaping", "Toning", "Skin Tightening", "Breast Correction", "Body Spa", "Inch Loss Program", "Post-Pregnancy Slimming" },
@@ -180,8 +180,8 @@ public static class PublicCatalog
             OverviewBody: "Some goals need a dedicated, specialist approach. Our specialised programmes are designed around a single focused objective — whether that's growing taller, recovering from a sports injury, correcting posture, or managing a specific health condition — with a clinician-supervised plan built around you.",
             KeyStats: new[]
             {
-                new StatItem("1–3 in", "height increase possible"),
-                new StatItem("Up to 23", "years for height program"),
+                new StatItem("1–3 inches", "height increase possible for eligible growing clients"),
+                new StatItem("All ages", "for assessment"),
                 new StatItem("100%", "clinician supervised"),
                 new StatItem("Custom", "plan per individual"),
             },
@@ -192,10 +192,10 @@ public static class PublicCatalog
                 new TreatmentItem("🦴", "Posture Correction", "Assessment and targeted exercises to correct spinal alignment and postural imbalances."),
                 new TreatmentItem("🎯", "Custom Wellness Plans", "Bespoke clinician-designed programmes for any specific health goal not covered by other services."),
             },
-            SubServices: new[] { "Height Increase (up to 23 yrs)", "Sports Rehabilitation", "Posture Correction", "Pre-Sports Conditioning", "Custom Health Plans" },
+            SubServices: new[] { "Height Assessment", "Sports Rehabilitation", "Posture Correction", "Pre-Sports Conditioning", "Custom Health Plans" },
             Outcomes: new[]
             {
-                "1–3 inches height increase for eligible candidates (up to age 23)",
+                "Individual height and growth assessment",
                 "Faster, safer return to sport after injury",
                 "Improved posture and spinal alignment",
                 "Clinician-supervised progress at every stage",
@@ -283,7 +283,7 @@ public static class PublicCatalog
             },
             new[]
             {
-                ("Who is the height programme for?", "It is for eligible candidates up to age 23. Results vary by individual."),
+                ("Who is the height programme for?", "Assessment is available at any age. Growth potential depends on age and individual development."),
                 ("How is progress tracked?", "Milestones are tracked from the first session and reviewed by your clinician."),
                 ("Can you build a plan for another goal?", "Yes. Custom health plans are designed around a specific goal."),
             },
