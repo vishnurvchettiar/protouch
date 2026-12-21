@@ -60,10 +60,9 @@ else
             {
                 <div class="pt-banner pt-banner--warn" role="alert">
                     <span><strong>Payment due:</strong> @alert.Amount.ToString("C") for "@alert.Description".</span>
-                    <button type="button" class="pt-btn pt-btn--sm" @onclick="() => PayInvoice(alert.Id)">Pay invoice (demo)</button>
+                    <span>Please pay at the clinic.</span>
                 </div>
             }
-            @if (!string.IsNullOrWhiteSpace(paymentSuccessMsg)) { <div class="clinic-alert clinic-alert-info" role="status">@paymentSuccessMsg</div> }
         }
 
         <section class="pt-cl-hero" aria-label="Your progress">
@@ -515,7 +514,6 @@ else
     // Success/error message state variables
     private string logSaveMsg = "";
     private string apptSaveMsg = "";
-    private string paymentSuccessMsg = "";
     private string photoUploadError = "";
     private string mealPhotoError = "";
 
@@ -853,17 +851,6 @@ else
         StateHasChanged();
         await Task.Delay(4000);
         apptSaveMsg = "";
-        StateHasChanged();
-    }
-
-    private async Task PayInvoice(int invoiceId)
-    {
-        await ClinicService.MarkInvoiceAsPaidAsync(invoiceId);
-        paymentSuccessMsg = "✓ Invoice marked as settled.";
-        await LoadProfileDataAsync();
-        StateHasChanged();
-        await Task.Delay(3000);
-        paymentSuccessMsg = "";
         StateHasChanged();
     }
 

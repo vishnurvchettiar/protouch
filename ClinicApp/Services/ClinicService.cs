@@ -851,7 +851,8 @@ public class ClinicService
         var clinicNumber = _config["WhatsApp:ClinicNumber"] ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(clinicNumber))
         {
-            var notificationMsg = $"📅 New Booking Request!\nName: {request.FullName}\nPhone: {request.PhoneNumber}\nService: {request.ServiceType}\nPreferred Date: {request.PreferredDate:dd MMM yyyy, hh:mm tt}\nNotes: {request.Notes}";
+            var preferredIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(request.PreferredDate, DateTimeKind.Utc), IST);
+            var notificationMsg = $"📅 New Booking Request!\nName: {request.FullName}\nPhone: {request.PhoneNumber}\nService: {request.ServiceType}\nPreferred Date: {preferredIst:dd MMM yyyy, hh:mm tt} IST\nNotes: {request.Notes}";
             for (int attempt = 1; attempt <= 3; attempt++)
             {
                 try
