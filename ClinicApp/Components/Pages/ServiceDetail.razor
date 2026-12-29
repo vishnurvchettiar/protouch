@@ -24,6 +24,7 @@ else
 
     <div class="ppage" data-ptx="detail">
 
+        @* Section links need the full path: with <base href="/">, a bare "#section" opens the home page. *@
         <!-- ═══════════════ HERO ═══════════════ -->
         <section class="ih dk">
             <span class="bl" style="width:560px;height:560px;right:-160px;top:-160px;background:radial-gradient(circle at 30% 30%,rgba(22,99,92,.5),transparent 70%)"></span>
@@ -34,8 +35,8 @@ else
                         <h1 data-split data-now>@s.Name</h1>
                         <p class="plead" data-hero>@s.Tagline</p>
                         <div class="prow" data-hero style="display:flex;gap:12px;flex-wrap:wrap">
-                            <a class="pbtn" href="#book-now" data-magnet><span>Book this service <b class="ar">→</b></span></a>
-                            <a class="pbtn o" href="#conditions" data-magnet><span>What we treat</span></a>
+                            <a class="pbtn" href="@($"/services/{ServiceId}#book-now")" data-magnet><span>Book this service <b class="ar">→</b></span></a>
+                            <a class="pbtn o" href="@($"/services/{ServiceId}#conditions")" data-magnet><span>What we treat</span></a>
                         </div>
                         <div class="bdg" data-hero>
                             @foreach (var b in s.HeroBadges)
@@ -120,7 +121,7 @@ else
                         <h3>Book this service</h3>
                         <div class="sv">@s.Name</div>
                         <p class="selnote">Interested in: <b>any condition</b></p>
-                        <a class="pbtn" href="#book-now"><span>Continue to booking <b class="ar">→</b></span></a>
+                        <a class="pbtn" href="@($"/services/{ServiceId}#book-now")"><span>Continue to booking <b class="ar">→</b></span></a>
                     </div>
                 </div>
             </div>
