@@ -112,7 +112,7 @@ public class ServiceLayerRegressionTests
         var log = new DailyLog
         {
             UserId = "user-future-date",
-            LogDate = DateTime.Today.AddDays(1),
+            LogDate = ClinicTime.Today.AddDays(1),
             Weight = 70,
             CarbsPercentage = 25,
             ProteinPercentage = 25,

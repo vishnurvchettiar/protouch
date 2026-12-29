@@ -392,7 +392,7 @@ else
                             <div class="pt-card-head"><h3>Plan document</h3></div>
                             <div class="pt-doc">
                                 <span class="pt-doc-icon"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-file"></use></svg></span>
-                                <div><strong>@dietPlanDocument.OriginalFileName</strong><small>Uploaded @dietPlanDocument.UploadedAtUtc.ToLocalTime().ToString("dd MMM yyyy")</small></div>
+                                <div><strong>@dietPlanDocument.OriginalFileName</strong><small>Uploaded @ClinicTime.FromUtc(dietPlanDocument.UploadedAtUtc).ToString("dd MMM yyyy")</small></div>
                             </div>
                             <div class="pt-doc-actions">
                                 @if (dietPlanDocument.OriginalFileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
@@ -438,11 +438,11 @@ else
                     @foreach (var visit in attendanceRecords)
                     {
                         <div class="pt-tl-item">
-                            <span class="pt-tl-date">@visit.CheckInTime.ToLocalTime().ToString("d MMM")<small>@visit.CheckInTime.ToLocalTime().ToString("yyyy")</small></span>
+                            <span class="pt-tl-date">@ClinicTime.FromUtc(visit.CheckInTime).ToString("d MMM")<small>@ClinicTime.FromUtc(visit.CheckInTime).ToString("yyyy")</small></span>
                             <span class="pt-tl-dot pt-tl-dot--@(visit.Status == "Absent" ? "bad" : visit.Status == "Checked In" ? "wait" : "ok")"></span>
                             <div class="pt-tl-body">
                                 <strong>@visit.TreatmentReceived</strong>
-                                <small>@visit.Therapist · @visit.CheckInTime.ToLocalTime().ToString("h:mm tt")@(visit.CheckOutTime.HasValue ? $" to {visit.CheckOutTime.Value.ToLocalTime():h:mm tt}" : "")</small>
+                                <small>@visit.Therapist · @ClinicTime.FromUtc(visit.CheckInTime).ToString("h:mm tt")@(visit.CheckOutTime.HasValue ? $" to {ClinicTime.FromUtc(visit.CheckOutTime.Value):h:mm tt}" : "")</small>
                                 @if (!string.IsNullOrEmpty(visit.Notes)) { <small>@visit.Notes</small> }
                             </div>
                             <span class="pt-ov-status pt-ov-status--@(visit.Status == "Absent" ? "bad" : visit.Status == "Checked In" ? "wait" : "ok")">@visit.Status</span>
@@ -514,7 +514,7 @@ else
 
     // Form inputs models
     private DailyLog logModel = new() { CarbsPercentage = 35, ProteinPercentage = 30, FatPercentage = 15, VegPercentage = 20 };
-    private Appointment apptModel = new() { AppointmentDate = DateTime.Today.AddDays(1).AddHours(10), TreatmentType = "Slimming" };
+    private Appointment apptModel = new() { AppointmentDate = ClinicTime.Today.AddDays(1).AddHours(10), TreatmentType = "Slimming" };
     private string appointmentTimeSlot = "10:00";
 
     protected override async Task OnInitializedAsync()
@@ -594,7 +594,7 @@ else
         var invoices = await ClinicService.GetClientPaymentsAsync(currentUser.Id);
         activePaymentAlerts = invoices.Where(i => !i.IsPaid && i.IsTriggered).ToList();
 
-        var todayLog = dailyLogs.FirstOrDefault(l => l.LogDate == DateTime.Today);
+        var todayLog = dailyLogs.FirstOrDefault(l => l.LogDate == ClinicTime.Today);
         if (todayLog != null)
         {
             hasLoggedWeightToday = true;
@@ -608,7 +608,7 @@ else
             logModel = new DailyLog
             {
                 UserId = currentUser.Id,
-                LogDate = DateTime.Today,
+                LogDate = ClinicTime.Today,
                 Weight = latestWeight, // prefill with last logged weight
                 CarbsPercentage = 35,
                 ProteinPercentage = 35,
@@ -623,7 +623,7 @@ else
             logModel = new DailyLog
             {
                 UserId = currentUser.Id,
-                LogDate = DateTime.Today,
+                LogDate = ClinicTime.Today,
                 Weight = latestWeight,
                 CarbsPercentage = 35,
                 ProteinPercentage = 35,
@@ -834,7 +834,7 @@ else
         apptModel = new Appointment
         {
             UserId = currentUser.Id,
-            AppointmentDate = DateTime.Today.AddDays(2).AddHours(11),
+            AppointmentDate = ClinicTime.Today.AddDays(2).AddHours(11),
             TreatmentType = "Slimming",
             Status = "Scheduled"
         };
@@ -875,7 +875,7 @@ else
     {
         var logged = new HashSet<DateTime>((dailyLogs ?? new()).Select(l => l.LogDate.Date));
         var result = new bool[days];
-        for (int i = 0; i < days; i++) result[i] = logged.Contains(DateTime.Today.AddDays(-(days - 1 - i)));
+        for (int i = 0; i < days; i++) result[i] = logged.Contains(ClinicTime.Today.AddDays(-(days - 1 - i)));
         return result;
     }
 
@@ -883,7 +883,7 @@ else
     private int LogStreak()
     {
         var logged = new HashSet<DateTime>((dailyLogs ?? new()).Select(l => l.LogDate.Date));
-        var day = logged.Contains(DateTime.Today) ? DateTime.Today : DateTime.Today.AddDays(-1);
+        var day = logged.Contains(ClinicTime.Today) ? ClinicTime.Today : ClinicTime.Today.AddDays(-1);
         int count = 0;
         while (logged.Contains(day)) { count++; day = day.AddDays(-1); }
         return count;

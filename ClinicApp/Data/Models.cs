@@ -87,7 +87,7 @@ public class DailyLog
     [ForeignKey(nameof(UserId))]
     public ApplicationUser? User { get; set; }
 
-    public DateTime LogDate { get; set; } = DateTime.Today;
+    public DateTime LogDate { get; set; } = ClinicApp.Services.ClinicTime.Today;
     public double Weight { get; set; } // in kg
     public double WaistInches { get; set; }
     public double ChestInches { get; set; }

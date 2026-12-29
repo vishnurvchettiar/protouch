@@ -457,7 +457,7 @@ public class ClinicService
             throw new ArgumentException("Weight must be greater than zero.", nameof(log));
 
         // Validate LogDate is not in the future (beyond today)
-        if (log.LogDate.Date > DateTime.Today)
+        if (log.LogDate.Date > ClinicTime.Today)
             throw new ArgumentException("LogDate cannot be in the future.", nameof(log));
 
         // Validate individual macro values are non-negative and ≤ 100

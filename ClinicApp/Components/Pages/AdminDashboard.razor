@@ -418,7 +418,7 @@
                             <div class="pt-row-main">
                                 <strong>@visit.User?.FullName</strong>
                                 <small>@visit.TreatmentReceived · @visit.Therapist</small>
-                                <small>@visit.CheckInTime.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") · Next: @(visit.NextAppointmentDate?.ToLocalTime().ToString("dd MMM yyyy") ?? "not set")</small>
+                                <small>@ClinicTime.FromUtc(visit.CheckInTime).ToString("dd MMM yyyy, hh:mm tt") · Next: @((visit.NextAppointmentDate is { } next ? ClinicTime.FromUtc(next).ToString("dd MMM yyyy") : "not set"))</small>
                                 @if (!string.IsNullOrWhiteSpace(visit.Notes)) { <small>@visit.Notes</small> }
                             </div>
                             <div class="pt-row-actions">
@@ -435,7 +435,7 @@
                 @if (deleteVisitConfirm != null)
                 {
                     <div class="clinic-alert clinic-alert-danger" role="alert">
-                        Delete visit by <strong>@deleteVisitConfirm.User?.FullName</strong> on <strong>@deleteVisitConfirm.CheckInTime.ToLocalTime().ToString("dd MMM yyyy")</strong>?
+                        Delete visit by <strong>@deleteVisitConfirm.User?.FullName</strong> on <strong>@ClinicTime.FromUtc(deleteVisitConfirm.CheckInTime).ToString("dd MMM yyyy")</strong>?
                         <div class="pt-form-actions">
                             <button type="button" class="pt-btn pt-btn--dng" @onclick="ExecuteDeleteVisit">Yes, delete</button>
                             <button type="button" class="pt-btn" @onclick="() => deleteVisitConfirm = null">Cancel</button>
@@ -475,7 +475,7 @@
                             @foreach (var appt in shownAppts)
                             {
                                 <tr>
-                                    <td class="pt-nowrap"><strong>@appt.AppointmentDate.ToLocalTime().ToString("hh:mm tt")</strong><small>@appt.AppointmentDate.ToLocalTime().ToString("dd MMM yyyy")</small></td>
+                                    <td class="pt-nowrap"><strong>@ClinicTime.FromUtc(appt.AppointmentDate).ToString("hh:mm tt")</strong><small>@ClinicTime.FromUtc(appt.AppointmentDate).ToString("dd MMM yyyy")</small></td>
                                     <td><div class="pt-cell-user"><span class="pt-avatar" style="--c:@AvatarColour(appt.User?.FullName)">@Initials(appt.User?.FullName)</span>@appt.User?.FullName</div></td>
                                     <td>@appt.TreatmentType</td>
                                     <td>
@@ -1006,7 +1006,7 @@
                             @foreach (var visit in selectedClientVisits.Take(8))
                             {
                                 <li class="pt-row">
-                                    <div class="pt-row-main"><strong>@visit.TreatmentReceived</strong><small>@visit.Therapist · @visit.CheckInTime.ToLocalTime().ToString("dd MMM yyyy")</small>@if (!string.IsNullOrWhiteSpace(visit.Notes)) { <small>@visit.Notes</small> }</div>
+                                    <div class="pt-row-main"><strong>@visit.TreatmentReceived</strong><small>@visit.Therapist · @ClinicTime.FromUtc(visit.CheckInTime).ToString("dd MMM yyyy")</small>@if (!string.IsNullOrWhiteSpace(visit.Notes)) { <small>@visit.Notes</small> }</div>
                                     <span class="pt-ov-status pt-ov-status--@(visit.Status == "Completed" ? "ok" : visit.Status == "Absent" ? "bad" : "info")">@visit.Status</span>
                                 </li>
                             }
@@ -1160,7 +1160,7 @@
 
     // Visit management
     private string visitUserId = "", visitTreatment = "Physiotherapy", visitPractitioner = "", visitNotes = "", visitSaveMsg = "";
-    private DateTime visitDate = DateTime.Now, nextAppointmentDate = DateTime.Now.AddDays(7);
+    private DateTime visitDate = ClinicTime.Now, nextAppointmentDate = ClinicTime.Now.AddDays(7);
     private int? editingVisitId = null;
     private AttendanceRecord editVisit = new();
     private DateTime? editVisitCheckout, editVisitNextAppt;
@@ -1733,8 +1733,8 @@
     {
         editingVisitId = visit.Id;
         editVisit = new AttendanceRecord { Id = visit.Id, TreatmentReceived = visit.TreatmentReceived, Therapist = visit.Therapist, Notes = visit.Notes, Status = visit.Status, CheckInTime = visit.CheckInTime, NextAppointmentDate = visit.NextAppointmentDate, CheckOutTime = visit.CheckOutTime, UserId = visit.UserId };
-        editVisitCheckout = visit.CheckOutTime?.ToLocalTime();
-        editVisitNextAppt = visit.NextAppointmentDate?.ToLocalTime();
+        editVisitCheckout = visit.CheckOutTime is { } checkedOut ? ClinicTime.FromUtc(checkedOut) : null;
+        editVisitNextAppt = visit.NextAppointmentDate is { } next ? ClinicTime.FromUtc(next) : null;
         visitEditError = "";
     }
 
@@ -1742,8 +1742,8 @@
 
     private async Task SaveEditVisit()
     {
-        if (editVisitCheckout.HasValue) editVisit.CheckOutTime = editVisitCheckout.Value.ToUniversalTime();
-        if (editVisitNextAppt.HasValue) editVisit.NextAppointmentDate = editVisitNextAppt.Value.ToUniversalTime();
+        if (editVisitCheckout.HasValue) editVisit.CheckOutTime = ClinicTime.ToUtc(editVisitCheckout.Value);
+        if (editVisitNextAppt.HasValue) editVisit.NextAppointmentDate = ClinicTime.ToUtc(editVisitNextAppt.Value);
         try {
             await ClinicService.UpdateAttendanceRecordAsync(editVisit);
             editingVisitId = null; visitEditError = "";
@@ -1772,8 +1772,8 @@
     private async Task SaveVisit()
     {
         if (string.IsNullOrWhiteSpace(visitUserId)) return;
-        await ClinicService.LogCheckInAsync(visitUserId, visitTreatment, visitPractitioner, visitNotes, nextAppointmentDate, visitDate);
-        visitUserId = ""; visitNotes = ""; visitPractitioner = ""; visitDate = DateTime.Now; nextAppointmentDate = DateTime.Now.AddDays(7);
+        await ClinicService.LogCheckInAsync(visitUserId, visitTreatment, visitPractitioner, visitNotes, ClinicTime.ToUtc(nextAppointmentDate), ClinicTime.ToUtc(visitDate));
+        visitUserId = ""; visitNotes = ""; visitPractitioner = ""; visitDate = ClinicTime.Now; nextAppointmentDate = ClinicTime.Now.AddDays(7);
         visitSaveMsg = "✓ Visit saved.";
         await LoadAdminDataAsync();
         await Task.Delay(2000);
