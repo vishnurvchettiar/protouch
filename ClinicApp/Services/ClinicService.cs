@@ -811,10 +811,10 @@ public class ClinicService
         if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length < 2 || request.FullName.Trim().Length > 100)
             throw new ArgumentException("Full name must be between 2 and 100 characters.", nameof(request));
 
-        // Validate Indian phone number
-        var phoneDigits = new string(request.PhoneNumber.Where(char.IsDigit).ToArray());
-        if (!IndianPhonePattern.IsMatch(phoneDigits))
-            throw new ArgumentException("Phone number must be a valid 10-digit Indian mobile number.", nameof(request));
+        var phoneDigits = BookingPhone.Format(request.PhoneNumber);
+        if (phoneDigits == null)
+            throw new ArgumentException("Enter a phone number with its country code.", nameof(request));
+        request.PhoneNumber = phoneDigits;
 
         // Validate ServiceType non-empty
         if (string.IsNullOrWhiteSpace(request.ServiceType))

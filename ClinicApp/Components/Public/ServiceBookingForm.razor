@@ -114,9 +114,9 @@ else
         if (trimName.Length < 2 || trimName.Length > 100)
         { nameError = "Full name must be 2–100 characters."; valid = false; }
 
-        var digits = new string((phoneNumber ?? "").Where(char.IsDigit).ToArray());
-        if (digits.Length != 10 || digits[0] < '6')
-        { phoneError = "Enter a valid 10-digit Indian mobile number (starts 6–9)."; valid = false; }
+        var digits = ClinicApp.Services.BookingPhone.Format(phoneNumber);
+        if (digits == null)
+        { phoneError = "Enter a phone number with its country code, such as +44 or +91."; valid = false; }
 
         var now = DateTime.UtcNow;
         var prefUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(preferredDate, DateTimeKind.Unspecified), ClinicTimeZone);
@@ -138,7 +138,7 @@ else
             var request = new BookingRequest
             {
                 FullName = trimName,
-                PhoneNumber = digits,
+                PhoneNumber = digits!,
                 ServiceType = ServiceName,
                 PreferredDate = prefUtc,
                 Notes = noteText
