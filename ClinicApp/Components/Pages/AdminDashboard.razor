@@ -5,6 +5,7 @@
 @using ClinicApp.Components.Account
 @using ClinicApp.Data
 @using ClinicApp.Services
+@using ClinicApp.Components.Dashboard
 @attribute [Authorize(Roles = "Admin")]
 @rendermode InteractiveServer
 @inject ClinicService ClinicService
@@ -16,6 +17,7 @@
 @inject NavigationManager NavManager
 @inject ILogger<AdminDashboard> _logger
 @inject IJSRuntime JS
+@inject IServiceScopeFactory Scopes
 
 <PageTitle>PROTOUCH | Admin Control Center</PageTitle>
 
@@ -28,9 +30,25 @@
     </div>
 }
 
+@if (toasts.Count > 0)
+{
+    <div class="pt-toasts" role="status">
+        @foreach (var toast in toasts)
+        {
+            <div class="pt-toast @(toast.IsError ? "pt-toast--bad" : "")" @key="toast">
+                <span>@toast.Text</span>
+                @if (toast.Undo != null) { <button type="button" @onclick="toast.Undo">Undo</button> }
+            </div>
+        }
+    </div>
+}
+
 <div class="container-fluid py-4 admin-shell">
-    <!-- OVERVIEW TAB -->
-    @if (activeTab == "overview")
+    @if (!dashboardLoaded)
+    {
+        <DashboardSkeleton />
+    }
+    else if (activeTab == "overview")
     {
         @if (!string.IsNullOrEmpty(errorMessage))
         {
@@ -368,11 +386,12 @@
                 <div class="pt-form-actions"><button type="button" class="pt-btn pt-btn--pri" @onclick="SaveVisit" disabled="@string.IsNullOrWhiteSpace(visitUserId)">Save visit</button></div>
                 @if (!string.IsNullOrWhiteSpace(visitSaveMsg)) { <div class="clinic-alert clinic-alert-info" role="status">@visitSaveMsg</div> }
             </div>
+            @{ var visits = PagedList<AttendanceRecord>.From(attendanceLogs.Where(v => !hiddenVisits.Contains(v.Id)), visitPage, 20); }
             <div class="pt-card">
-                <div class="pt-card-head"><h3>Service history</h3><span class="pt-ov-pill">latest 50</span></div>
+                <div class="pt-card-head"><h3>Service history</h3><span class="pt-ov-pill">@attendanceLogs.Count total</span></div>
                 @if (!attendanceLogs.Any()) { <p class="pt-ov-empty">No visits recorded yet.</p> }
                 <div class="pt-rows">
-                @foreach (var visit in attendanceLogs.Take(50))
+                @foreach (var visit in visits.Items)
                 {
                     @if (editingVisitId == visit.Id)
                 {
@@ -412,6 +431,7 @@
                     }
                 }
                 </div>
+                <Pager Page="visits.Page" PageCount="visits.PageCount" PageChanged="page => visitPage = page" Label="Service history pages" />
                 @if (deleteVisitConfirm != null)
                 {
                     <div class="clinic-alert clinic-alert-danger" role="alert">
@@ -427,7 +447,8 @@
     }
     else if (activeTab == "appointments")
     {
-        var shownAppts = FilteredAppointments().ToList();
+        var apptList = PagedList<Appointment>.From(FilteredAppointments(), apptPage, 25);
+        var shownAppts = apptList.Items;
         <div class="pt-ov-head">
             <div>
                 <h1 class="pt-ov-title">Appointments</h1>
@@ -438,10 +459,10 @@
             <div class="pt-seg" role="group" aria-label="Appointment filter">
                 @foreach (var f in new[] { ("today", "Today"), ("upcoming", "Upcoming"), ("completed", "Completed"), ("cancelled", "Cancelled"), ("all", "All") })
                 {
-                    <button type="button" class="@(apptFilter == f.Item1 ? "on" : "")" @onclick="() => apptFilter = f.Item1">@f.Item2</button>
+                    <button type="button" class="@(apptFilter == f.Item1 ? "on" : "")" @onclick="() => { apptFilter = f.Item1; apptPage = 1; }">@f.Item2</button>
                 }
             </div>
-            <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search appointments" placeholder="Search client" @bind="apptSearch" /></div>
+            <SearchBox Label="Search appointments" Placeholder="Search client" Value="@apptSearch" ValueChanged="text => { apptSearch = text; apptPage = 1; }" />
         </div>
         <div class="pt-card pt-card--flush">
             @if (!shownAppts.Any()) { <p class="pt-ov-empty pt-pad">No appointments in this view.</p> }
@@ -474,6 +495,7 @@
                         </tbody>
                     </table>
                 </div>
+                <Pager Page="apptList.Page" PageCount="apptList.PageCount" PageChanged="page => apptPage = page" Label="Appointment pages" />
             }
         </div>
     }
@@ -490,7 +512,7 @@
         else
         {
             <div class="pt-meal-grid">
-                @foreach (var log in mealLogs)
+                @foreach (var log in mealLogs.Where(meal => !hiddenMeals.Contains(meal.Id)))
                 {
                     <div class="pt-card pt-meal">
                         @if (!string.IsNullOrWhiteSpace(log.PhotoUrl)) { <img src="@log.PhotoUrl" class="pt-meal-photo" alt="Meal photo from @log.User?.FullName" loading="lazy" /> }
@@ -513,7 +535,8 @@
     }
     else if (activeTab == "bookings")
     {
-        var shownBookings = allBookings.Where(b => bookingFilter == "All" || b.Status == bookingFilter).ToList();
+        var bookingList = PagedList<BookingRequest>.From(allBookings.Where(b => bookingFilter == "All" || b.Status == bookingFilter), bookingPage, 25);
+        var shownBookings = bookingList.Items;
         <div class="pt-ov-head">
             <div>
                 <h1 class="pt-ov-title">Bookings</h1>
@@ -529,7 +552,7 @@
             <div class="pt-seg" role="group" aria-label="Booking filter">
                 @foreach (var f in new[] { "Pending", "Confirmed", "Cancelled", "All" })
                 {
-                    <button type="button" class="@(bookingFilter == f ? "on" : "")" @onclick="() => bookingFilter = f">@f</button>
+                    <button type="button" class="@(bookingFilter == f ? "on" : "")" @onclick="() => { bookingFilter = f; bookingPage = 1; }">@f</button>
                 }
             </div>
         </div>
@@ -574,6 +597,7 @@
                         </tbody>
                     </table>
                 </div>
+                <Pager Page="bookingList.Page" PageCount="bookingList.PageCount" PageChanged="page => bookingPage = page" Label="Booking pages" />
             }
         </div>
     }
@@ -858,19 +882,20 @@
         </div>
         <div class="pt-split">
             <div class="pt-card pt-dir">
-                <div class="pt-search"><svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg><input aria-label="Search clients" placeholder="Search by name or phone" @bind="searchQuery" /></div>
+                <SearchBox Label="Search clients" Placeholder="Search by name or phone" Value="@searchQuery" ValueChanged="text => { searchQuery = text; clientPage = 1; }" />
                 <div class="pt-seg" role="group" aria-label="Status filter">
                     @foreach (var f in new[] { ("active", "Active"), ("inactive", "Inactive"), ("all", "All") })
                     {
-                        <button type="button" class="@(clientStatusFilter == f.Item1 ? "on" : "")" @onclick="() => clientStatusFilter = f.Item1">@f.Item2</button>
+                        <button type="button" class="@(clientStatusFilter == f.Item1 ? "on" : "")" @onclick="() => { clientStatusFilter = f.Item1; clientPage = 1; }">@f.Item2</button>
                     }
                 </div>
                 @if (showPendingFeeClients)
                 {
                     <button type="button" class="pt-btn pt-btn--sm" @onclick="() => showPendingFeeClients = false">Show all clients</button>
                 }
+                @{ var clientList = PagedList<ClientProfile>.From(FilteredClients, clientPage, 25); }
                 <div class="pt-dir-list">
-                    @foreach (var client in FilteredClients)
+                    @foreach (var client in clientList.Items)
                     {
                         <button type="button" class="pt-dir-item @(selectedClient?.Id == client.Id ? "on" : "")" @onclick="() => InspectClient(client)">
                             <span class="pt-avatar" style="--c:@AvatarColour(client.User?.FullName)">@Initials(client.User?.FullName)</span>
@@ -878,8 +903,9 @@
                             <i class="pt-dot @(client.IsActive ? "" : "off")" title="@(client.IsActive ? "Active" : "Inactive")"></i>
                         </button>
                     }
-                    @if (!FilteredClients.Any()) { <p class="pt-ov-empty">No clients match.</p> }
+                    @if (clientList.Items.Count == 0) { <p class="pt-ov-empty">No clients match.</p> }
                 </div>
+                <Pager Page="clientList.Page" PageCount="clientList.PageCount" PageChanged="page => clientPage = page" Label="Client pages" />
             </div>
             <div class="pt-stack">
                 @if (selectedClient == null)
@@ -1198,6 +1224,7 @@
         activeTab = "overview";
 
         await LoadAdminDataAsync();
+        dashboardLoaded = true;
         await LoadSettingsAsync();
         await LoadClientInvitationsAsync();
     }
@@ -1245,12 +1272,63 @@
 
     public async ValueTask DisposeAsync()
     {
+        closed = true;
         try { await JS.InvokeVoidAsync("ptAdminNotifications.stop"); }
         // A prerendered instance is disposed before JavaScript interop is available.
         catch (InvalidOperationException) { }
         catch (JSDisconnectedException) { }
         catch (JSException) { }
         adminNotificationReference?.Dispose();
+    }
+
+    private bool dashboardLoaded, closed;
+    private int clientPage = 1, apptPage = 1, bookingPage = 1, visitPage = 1;
+
+    // ── Pop-up messages and undo ──────────────────────────────
+    private sealed record Toast(string Text, bool IsError, Action? Undo);
+    private readonly List<Toast> toasts = new();
+    private readonly HashSet<int> hiddenVisits = new(), hiddenMeals = new(), hiddenFeedback = new();
+
+    private void Notify(string text, bool isError = false) => _ = InvokeAsync(async () =>
+    {
+        var toast = new Toast(text, isError, null);
+        toasts.Add(toast);
+        StateHasChanged();
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        toasts.Remove(toast);
+        if (!closed) StateHasChanged();
+    });
+
+    /// <summary>
+    /// Hides the item at once and deletes it six seconds later, unless Undo is pressed. Closing the page does not cancel
+    /// the delete. It uses its own database context, because this page may be running another query by then.
+    /// </summary>
+    private async Task DeleteWithUndoAsync(string text, HashSet<int> hidden, int id, Func<ClinicService, Task> delete)
+    {
+        if (!hidden.Add(id)) return;
+        var undo = new TaskCompletionSource();
+        var toast = new Toast(text, false, () => undo.TrySetResult());
+        toasts.Add(toast);
+        StateHasChanged();
+
+        var undone = await Task.WhenAny(undo.Task, Task.Delay(TimeSpan.FromSeconds(6))) == undo.Task;
+        toasts.Remove(toast);
+        if (undone) hidden.Remove(id);
+        else
+        {
+            try
+            {
+                await using var scope = Scopes.CreateAsyncScope();
+                await delete(scope.ServiceProvider.GetRequiredService<ClinicService>());
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Could not delete item {Id}.", id);
+                hidden.Remove(id);
+                if (!closed) Notify("That could not be deleted. Please try again.", isError: true);
+            }
+        }
+        if (!closed) StateHasChanged();
     }
 
     private async Task LoadWhatsAppLogsAsync()
@@ -1326,6 +1404,7 @@
         (_feedbackStarFilter.HasValue
             ? _feedbackList.Where(f => f.Rating == _feedbackStarFilter.Value)
             : _feedbackList)
+        .Where(f => !hiddenFeedback.Contains(f.Id))
         .Skip((_feedbackPage - 1) * FeedbackPageSize)
         .Take(FeedbackPageSize);
 
@@ -1337,16 +1416,8 @@
 
     private async Task ConfirmDeleteFeedback(int id)
     {
-        try
-        {
-            await ClinicService.DeleteFeedbackAsync(id);
-            _feedbackList.RemoveAll(f => f.Id == id);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to delete feedback {Id}", id);
-        }
         _feedbackDeleteId = null;
+        await DeleteWithUndoAsync("Feedback deleted.", hiddenFeedback, id, service => service.DeleteFeedbackAsync(id));
     }
 
     private void ToggleFeedbackExpand(int id)
@@ -1693,9 +1764,9 @@
     private async Task ExecuteDeleteVisit()
     {
         if (deleteVisitConfirm == null) return;
-        await ClinicService.DeleteAttendanceRecordAsync(deleteVisitConfirm.Id);
+        var id = deleteVisitConfirm.Id;
         deleteVisitConfirm = null;
-        await LoadAdminDataAsync();
+        await DeleteWithUndoAsync("Visit deleted.", hiddenVisits, id, service => service.DeleteAttendanceRecordAsync(id));
     }
 
     private async Task SaveVisit()
@@ -1714,7 +1785,7 @@
     private async Task UpdateApptStatus(int id, string newStatus)
     {
         apptUpdateError.Remove(id);
-        try { await ClinicService.UpdateAppointmentStatusAsync(id, newStatus); await LoadAdminDataAsync(); }
+        try { await ClinicService.UpdateAppointmentStatusAsync(id, newStatus); await LoadAdminDataAsync(); Notify($"Appointment marked {newStatus.ToLowerInvariant()}."); }
         catch (Exception ex) { apptUpdateError[id] = ex.Message; StateHasChanged(); }
     }
 
@@ -1847,8 +1918,7 @@
     private async Task DeleteMealLog(int id)
     {
         mealDeleteErrors.Remove(id);
-        try { await ClinicService.DeleteMealSubmissionAsync(id); await LoadMealLogs(); }
-        catch (Exception ex) { mealDeleteErrors[id] = ex.Message; StateHasChanged(); }
+        await DeleteWithUndoAsync("Meal photo deleted.", hiddenMeals, id, service => service.DeleteMealSubmissionAsync(id));
     }
 
     // Booking status update (Task 9.7)
@@ -1857,7 +1927,7 @@
     private async Task UpdateBookingStatus(int id, string newStatus)
     {
         bookingUpdateErrors.Remove(id);
-        try { await ClinicService.UpdateBookingRequestStatusAsync(id, newStatus); allBookings = await ClinicService.GetAllBookingRequestsAsync(); pendingBookingsCount = allBookings.Count(b => b.Status == "Pending"); StateHasChanged(); }
+        try { await ClinicService.UpdateBookingRequestStatusAsync(id, newStatus); allBookings = await ClinicService.GetAllBookingRequestsAsync(); pendingBookingsCount = allBookings.Count(b => b.Status == "Pending"); Notify($"Booking {newStatus.ToLowerInvariant()}."); }
         catch (Exception ex) { bookingUpdateErrors[id] = ex.Message; StateHasChanged(); }
     }
 

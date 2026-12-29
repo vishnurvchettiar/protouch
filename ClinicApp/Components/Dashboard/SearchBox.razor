@@ -1,0 +1,35 @@
+@* Search field that filters while you type, a quarter of a second after the last key. *@
+@implements IDisposable
+
+<div class="pt-search">
+    <svg class="pt-i" aria-hidden="true"><use href="#pt-ico-search"></use></svg>
+    <input type="search" aria-label="@Label" placeholder="@Placeholder" @bind="text" @bind:event="oninput" @bind:after="SearchSoonAsync" />
+</div>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "Search";
+    [Parameter] public string Placeholder { get; set; } = "Search";
+
+    private string text = "", sent = "";
+    private CancellationTokenSource? waiting;
+
+    protected override void OnParametersSet()
+    {
+        // Follow the page when it clears or sets the search itself, but never overwrite what is being typed.
+        if (Value != sent) text = sent = Value;
+    }
+
+    private async Task SearchSoonAsync()
+    {
+        waiting?.Cancel();
+        var current = waiting = new CancellationTokenSource();
+        try { await Task.Delay(250, current.Token); }
+        catch (OperationCanceledException) { return; }
+        sent = text;
+        await ValueChanged.InvokeAsync(sent);
+    }
+
+    public void Dispose() => waiting?.Cancel();
+}

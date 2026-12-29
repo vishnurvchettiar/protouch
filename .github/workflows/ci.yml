@@ -1,0 +1,52 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test ProTouch.sln
+      - name: No known vulnerable packages
+        run: |
+          dotnet list ClinicApp/ClinicApp.csproj package --vulnerable --include-transitive | tee packages.txt
+          ! grep -q "has the following vulnerable packages" packages.txt
+
+  # Builds the same image Render builds, starts it and checks that it can really serve the site.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t protouch .
+      - run: docker run -d --name site --network host -e DATABASE_URL="Host=localhost;Username=postgres;Password=ci-only;Database=postgres" protouch
+      - name: The site starts and is ready
+        run: |
+          for attempt in $(seq 30); do
+            curl -fsS http://localhost:10000/health/ready && exit 0
+            sleep 2
+          done
+          docker logs site
+          exit 1
+      - run: |
+          curl -fsS -o /dev/null -H "X-Forwarded-Proto: https" http://localhost:10000/_framework/blazor.web.js
+      - run: |
+          curl -fsS -o /dev/null -H "X-Forwarded-Proto: https" http://localhost:10000/book

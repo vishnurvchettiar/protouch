@@ -70,6 +70,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
             .HasIndex(invitation => new { invitation.PhoneNumber, invitation.Status, invitation.ExpiresAtUtc });
         builder.Entity<MealSubmission>()
             .HasIndex(meal => new { meal.UserId, meal.SubmittedAtUtc });
+        // The columns the dashboards, reminders and sign-in checks filter or sort by.
+        builder.Entity<Setting>().HasIndex(setting => setting.Key);
+        builder.Entity<BookingRequest>().HasIndex(booking => booking.SubmittedAt);
+        builder.Entity<Appointment>().HasIndex(appointment => appointment.AppointmentDate);
+        builder.Entity<AttendanceRecord>().HasIndex(visit => visit.CheckInTime);
+        builder.Entity<WhatsAppLog>().HasIndex(log => log.SentAt);
+        builder.Entity<SiteFeedback>().HasIndex(feedback => feedback.SubmittedAt);
+        builder.Entity<PhoneOtp>().HasIndex(otp => new { otp.PhoneNumber, otp.CreatedAt });
         builder.Entity<ApplicationUser>().HasIndex(user => user.NormalizedUserName).IsUnique();
         builder.Entity<IdentityRole>().HasIndex(role => role.NormalizedName).IsUnique();
 

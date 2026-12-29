@@ -9,6 +9,7 @@ using System.Security.Claims;
 using ClinicApp.Components;
 using ClinicApp.Components.Account;
 using ClinicApp.Data;
+using ClinicApp.Hosting;
 
 var sqliteMigrationPath = args.Length == 2 && args[0] == "--migrate-sqlite" ? args[1] : null;
 var builder = WebApplication.CreateBuilder(sqliteMigrationPath == null ? args : []);
@@ -196,6 +197,8 @@ else
     builder.Services.AddSingleton<IClientInvitationEmailSender>(services => services.GetRequiredService<IdentityNoOpEmailSender>());
 }
 
+builder.AddProductionHardening();
+
 var app = builder.Build();
 
 if (sqliteMigrationPath != null)
@@ -229,6 +232,8 @@ app.Use(async (context, next) =>
     resp.Remove("Server");
     await next();
 });
+
+app.UseRateLimiter();
 
 app.UseResponseCompression(); // must be placed after security headers
 
@@ -416,7 +421,6 @@ app.MapPost("/webhooks/msg91/{secret}", async (string secret, HttpContext http, 
     return Results.Ok();
 }).DisableAntiforgery();
 
-// Health endpoint — lets Render know the app is alive (avoids cold-start sleep)
-app.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow }));
+app.MapHealthEndpoints();
 
 app.Run();

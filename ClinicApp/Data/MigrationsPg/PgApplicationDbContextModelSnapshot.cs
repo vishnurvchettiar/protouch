@@ -17,7 +17,7 @@ namespace ClinicApp.Data.MigrationsPg
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.19")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -122,6 +122,8 @@ namespace ClinicApp.Data.MigrationsPg
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AppointmentDate");
+
                     b.HasIndex("UserId");
 
                     b.ToTable("Appointments");
@@ -165,6 +167,8 @@ namespace ClinicApp.Data.MigrationsPg
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CheckInTime");
 
                     b.HasIndex("UserId");
 
@@ -211,6 +215,8 @@ namespace ClinicApp.Data.MigrationsPg
                         .HasColumnType("timestamp without time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SubmittedAt");
 
                     b.ToTable("BookingRequests");
                 });
@@ -520,6 +526,8 @@ namespace ClinicApp.Data.MigrationsPg
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PhoneNumber", "CreatedAt");
+
                     b.ToTable("PhoneOtps");
                 });
 
@@ -540,6 +548,8 @@ namespace ClinicApp.Data.MigrationsPg
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Key");
 
                     b.ToTable("Settings");
                 });
@@ -563,6 +573,8 @@ namespace ClinicApp.Data.MigrationsPg
                         .HasColumnType("timestamp without time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SubmittedAt");
 
                     b.ToTable("SiteFeedbacks");
                 });
@@ -654,6 +666,8 @@ namespace ClinicApp.Data.MigrationsPg
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SentAt");
 
                     b.ToTable("WhatsAppLogs");
                 });

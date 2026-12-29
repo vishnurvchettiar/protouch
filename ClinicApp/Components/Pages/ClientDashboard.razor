@@ -18,12 +18,7 @@
 
 @if (loading)
 {
-    <div class="text-center py-5">
-        <div class="spinner-border text-info" role="status">
-            <span class="visually-hidden">Loading Dashboard...</span>
-        </div>
-        <p class="text-secondary mt-3">Syncing clinical records...</p>
-    </div>
+    <ClinicApp.Components.Dashboard.DashboardSkeleton />
 }
 else if (userProfile == null)
 {

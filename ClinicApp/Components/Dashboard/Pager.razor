@@ -1,0 +1,16 @@
+@* Previous/next buttons. Shows nothing when everything fits on one page. *@
+@if (PageCount > 1)
+{
+    <nav class="pt-pager" aria-label="@Label">
+        <button type="button" class="pt-btn pt-btn--sm" @onclick="() => PageChanged.InvokeAsync(Page - 1)" disabled="@(Page <= 1)">Previous</button>
+        <span>Page @Page of @PageCount</span>
+        <button type="button" class="pt-btn pt-btn--sm" @onclick="() => PageChanged.InvokeAsync(Page + 1)" disabled="@(Page >= PageCount)">Next</button>
+    </nav>
+}
+
+@code {
+    [Parameter] public int Page { get; set; } = 1;
+    [Parameter] public EventCallback<int> PageChanged { get; set; }
+    [Parameter] public int PageCount { get; set; }
+    [Parameter] public string Label { get; set; } = "Pages";
+}
