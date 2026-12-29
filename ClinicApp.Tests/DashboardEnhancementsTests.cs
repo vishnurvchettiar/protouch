@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using ClinicApp.Data;
 using ClinicApp.Services;
 using FsCheck;
+using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -50,7 +51,7 @@ public class DietPlanPersistenceRoundTripTests
     public Property UpdateClientDietPlanAsync_RoundTrip_PersistsExactString()
     {
         return Prop.ForAll(
-            Arb.Default.String().Filter(s => s != null),
+            ArbMap.Default.ArbFor<string>().Filter(s => s != null),
             (dietPlan) =>
             {
                 var userId = Guid.NewGuid().ToString("N")[..12];
@@ -160,8 +161,8 @@ public class WhatsAppMessageFormatTests
     public Property FormatDietPlanMessage_AlwaysMatchesTemplate()
     {
         return Prop.ForAll(
-            Arb.Default.String().Filter(s => s != null),
-            Arb.Default.String().Filter(s => s != null),
+            ArbMap.Default.ArbFor<string>().Filter(s => s != null),
+            ArbMap.Default.ArbFor<string>().Filter(s => s != null),
             (clientName, planText) =>
             {
                 var result = WhatsAppLogHelper.FormatDietPlanMessage(clientName, planText);
@@ -213,7 +214,7 @@ public class LogDetailBadgeMappingTests
         var itemCountGen = Gen.Choose(0, 10);
 
         var jsonGen = itemCountGen.SelectMany(count =>
-            Gen.ListOf(count, statusGen).Select(statuses =>
+            Gen.ListOf(statusGen, count).Select(statuses =>
             {
                 var items = statuses.Select(s => $"{{\"Status\":\"{s}\"}}");
                 return "[" + string.Join(",", items) + "]";

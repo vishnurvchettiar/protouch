@@ -1,4 +1,5 @@
 using FsCheck;
+using FsCheck.Fluent;
 using FsCheck.Xunit;
 
 namespace ClinicApp.Tests;
@@ -20,7 +21,7 @@ public class StatusMessagePropertyTests
     public Property ComputeStatusMessageClass_MatchesErrorPrefixBranch()
     {
         return Prop.ForAll(
-            Arb.Default.String().Filter(s => s != null),
+            ArbMap.Default.ArbFor<string>().Filter(s => s != null),
             (displayMessage) =>
             {
                 var result = ComputeStatusMessageClass(displayMessage);
