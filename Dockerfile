@@ -1,5 +1,5 @@
 # Build the ASP.NET Core / Blazor Server application.
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY ClinicApp/ClinicApp.csproj ClinicApp/
@@ -9,7 +9,7 @@ COPY ClinicApp/ ClinicApp/
 RUN dotnet publish ClinicApp/ClinicApp.csproj -c Release -o /app/publish --no-restore
 
 # Render exposes the web service on PORT (10000 by default).
-FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:10000
 ENV ASPNETCORE_ENVIRONMENT=Production
