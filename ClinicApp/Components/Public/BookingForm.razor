@@ -58,8 +58,8 @@ else
                 @if (!string.IsNullOrWhiteSpace(nameError)) { <span class="err">@nameError</span> }
             </div>
             <div class="fld">
-                <label for="bk-phone">Mobile number (India) *</label>
-                <input id="bk-phone" type="tel" @bind="phoneNumber" @bind:event="oninput" placeholder="10-digit mobile number" maxlength="15"
+                <label for="bk-phone">Mobile number *</label>
+                <input id="bk-phone" type="tel" @bind="phoneNumber" @bind:event="oninput" placeholder="+91 or country code and number" maxlength="30"
                        class="@(string.IsNullOrWhiteSpace(phoneError) ? "" : "bad")" />
                 @if (!string.IsNullOrWhiteSpace(phoneError)) { <span class="err">@phoneError</span> }
             </div>
@@ -141,8 +141,8 @@ else
         var trimmedName = (fullName ?? "").Trim();
         if (trimmedName.Length < 2 || trimmedName.Length > 100) { nameError = "Full name must be between 2 and 100 characters."; valid = false; }
 
-        var phoneDigits = new string((phoneNumber ?? "").Where(char.IsDigit).ToArray());
-        if (phoneDigits.Length != 10 || phoneDigits[0] < '6') { phoneError = "Please enter a valid 10-digit Indian mobile number (starts with 6–9)."; valid = false; }
+        var phoneDigits = ClinicApp.Services.BookingPhone.Format(phoneNumber);
+        if (phoneDigits == null) { phoneError = "Enter a phone number with its country code, such as +44 or +91."; valid = false; }
 
         if (string.IsNullOrWhiteSpace(selectedService)) { serviceError = "Please select a service."; valid = false; }
 
@@ -159,7 +159,7 @@ else
             var request = new BookingRequest
             {
                 FullName = trimmedName,
-                PhoneNumber = phoneDigits,
+                PhoneNumber = phoneDigits!,
                 ServiceType = selectedService,
                 PreferredDate = preferredUtc,
                 Notes = (notes ?? "").Trim()
