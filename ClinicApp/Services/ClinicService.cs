@@ -165,16 +165,13 @@ public class ClinicService
             throw new InvalidOperationException($"MSG91 could not send the OTP (HTTP {(int)response.StatusCode}). Check the auth key, SMS template and account balance.");
     }
 
-    private async Task SendMsg91WhatsAppBulkAsync(IEnumerable<(string Phone, string Message)> messages)
+    private async Task SendMsg91WhatsAppBulkAsync(IEnumerable<(string Phone, string Message, string Id)> messages)
     {
         var config = GetMsg91Config();
         if (string.IsNullOrWhiteSpace(config.AuthKey) || string.IsNullOrWhiteSpace(config.WhatsAppNumber) || string.IsNullOrWhiteSpace(config.WhatsAppTemplate))
             throw new InvalidOperationException("Configure the MSG91 Auth Key, integrated WhatsApp number and approved WhatsApp template in Settings first.");
-        var recipients = messages.Select(item => new
-        {
-            to = new[] { Msg91InternationalPhone(item.Phone) },
-            components = new { body_1 = new { type = "text", value = NormalizeWhatsAppTemplateValue(item.Message) } }
-        }).ToArray();
+        var recipients = messages.Select(item => WhatsAppDeliveryReports.BuildRecipient(
+            Msg91InternationalPhone(item.Phone), NormalizeWhatsAppTemplateValue(item.Message), item.Id)).ToArray();
         if (recipients.Length == 0) return;
         var payload = new
         {
@@ -1065,6 +1062,58 @@ public class ClinicService
             .ToListAsync();
     }
 
+    // Reports for one message can arrive at the same moment; handle them one at a time so none is lost.
+    private static readonly SemaphoreSlim DeliveryReportLock = new(1, 1);
+
+    /// <summary>Stores delivery reports from the MSG91 webhook.</summary>
+    public async Task SaveDeliveryReportsAsync(IEnumerable<WhatsAppDeliveryReport> reports)
+    {
+        await DeliveryReportLock.WaitAsync();
+        try
+        {
+            foreach (var report in reports)
+            {
+                var delivery = await _db.WhatsAppDeliveries.FindAsync(report.MessageId);
+                if (!WhatsAppDeliveryReports.IsNewer(delivery?.Status, report.Status)) continue;
+                if (delivery == null) _db.WhatsAppDeliveries.Add(delivery = new WhatsAppDelivery { Id = report.MessageId });
+                delivery.Status = report.Status;
+                delivery.Reason = report.Reason;
+                delivery.UpdatedAtUtc = DateTime.UtcNow;
+            }
+            await _db.SaveChangesAsync();
+        }
+        finally { DeliveryReportLock.Release(); }
+    }
+
+    /// <summary>Delivery reports received so far for the messages in these campaign logs, by message id.</summary>
+    public async Task<Dictionary<string, WhatsAppDelivery>> GetDeliveriesAsync(IEnumerable<WhatsAppLog> logs)
+    {
+        var found = new Dictionary<string, WhatsAppDelivery>();
+        foreach (var ids in logs.SelectMany(log => WhatsAppDeliveryReports.GetMessageIds(log.LogDetail)).Distinct().Chunk(500))
+            foreach (var delivery in await _db.WhatsAppDeliveries.AsNoTracking().Where(d => ids.Contains(d.Id)).ToListAsync())
+                found[delivery.Id] = delivery;
+        return found;
+    }
+
+    private const string WebhookSecretKey = "MSG91:WebhookSecret";
+
+    /// <summary>The secret part of the webhook address, created the first time it is needed.</summary>
+    public async Task<string> GetOrCreateWebhookSecretAsync()
+    {
+        var secret = await GetSettingAsync(WebhookSecretKey);
+        if (!string.IsNullOrWhiteSpace(secret)) return secret;
+        secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+        await SetSettingAsync(WebhookSecretKey, secret);
+        return secret;
+    }
+
+    public async Task<bool> IsWebhookSecretAsync(string candidate)
+    {
+        var secret = await GetSettingAsync(WebhookSecretKey);
+        return !string.IsNullOrWhiteSpace(secret) && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(secret), System.Text.Encoding.UTF8.GetBytes(candidate));
+    }
+
     public Task<int> GetWhatsAppLogCountAsync() => _db.WhatsAppLogs.CountAsync();
 
     public async Task LogManualWhatsAppCampaignAsync(string audienceType, string templateText, List<ApplicationUser> recipients)
@@ -1181,7 +1230,7 @@ public class ClinicService
 
         if (mode == "MSG91")
         {
-            var validBatch = new List<(CsvRecipient Recipient, string Message)>();
+            var validBatch = new List<(CsvRecipient Recipient, string Message, string Id)>();
             foreach (var recipient in recipientList)
             {
                 if (CanonicalPhone(recipient.Phone) == null)
@@ -1192,16 +1241,16 @@ public class ClinicService
                 }
                 var message = template.Replace("{{Name}}", string.IsNullOrWhiteSpace(recipient.Name) ? "there" : recipient.Name)
                     .Replace("{Name}", string.IsNullOrWhiteSpace(recipient.Name) ? "there" : recipient.Name);
-                validBatch.Add((recipient, AppendOptOutFooter(message, footer, out _)));
+                validBatch.Add((recipient, AppendOptOutFooter(message, footer, out _), WhatsAppDeliveryReports.NewMessageId()));
             }
 
             foreach (var batch in validBatch.Chunk(100))
             {
                 try
                 {
-                    await SendMsg91WhatsAppBulkAsync(batch.Select(item => (item.Recipient.Phone, item.Message)));
+                    await SendMsg91WhatsAppBulkAsync(batch.Select(item => (item.Recipient.Phone, item.Message, item.Id)));
                     sent += batch.Length;
-                    dispatchDetails.AddRange(batch.Select(item => (object)new { Name = item.Recipient.Name, Phone = item.Recipient.Phone, Status = "Queued with MSG91" }));
+                    dispatchDetails.AddRange(batch.Select(item => (object)new { Name = item.Recipient.Name, Phone = item.Recipient.Phone, Status = "Queued with MSG91", item.Id }));
                 }
                 catch (Exception ex)
                 {
@@ -1566,12 +1615,13 @@ public class ClinicService
         var mode = GetWhatsAppMode();
         if (mode == "MSG91")
         {
-            await SendMsg91WhatsAppBulkAsync(new[] { (toPhone, messageText) });
+            var messageId = WhatsAppDeliveryReports.NewMessageId();
+            await SendMsg91WhatsAppBulkAsync(new[] { (toPhone, messageText, messageId) });
             _db.WhatsAppLogs.Add(new WhatsAppLog
             {
                 TargetAudience = $"Single: {toPhone}", MessageTemplate = messageText, RecipientCount = 1,
                 SentAt = DateTime.UtcNow, Status = "Queued with MSG91",
-                LogDetail = JsonSerializer.Serialize(new[] { new { Phone = MaskPhone(NormalisePhone(toPhone)), Status = "Queued" } })
+                LogDetail = JsonSerializer.Serialize(new[] { new { Phone = MaskPhone(NormalisePhone(toPhone)), Status = "Queued", Id = messageId } })
             });
             await _db.SaveChangesAsync();
             return;

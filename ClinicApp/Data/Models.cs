@@ -231,6 +231,21 @@ public class WhatsAppLog
     public string LogDetail { get; set; } = string.Empty; // JSON or text list of recipients
 }
 
+/// <summary>The latest MSG91 delivery report for one WhatsApp message. Id is the CRQID sent with the message.</summary>
+public class WhatsAppDelivery
+{
+    [Key, MaxLength(64)]
+    public string Id { get; set; } = string.Empty;
+
+    [Required, MaxLength(20)]
+    public string Status { get; set; } = string.Empty; // Sent, Failed, Delivered, Read
+
+    [MaxLength(500)]
+    public string? Reason { get; set; }
+
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
 // Phone OTP model for verification flows
 public class PhoneOtp
 {

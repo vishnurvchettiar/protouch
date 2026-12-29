@@ -7590,6 +7590,10 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 .pt-campaign-list .pt-row-actions { justify-content: flex-start; align-items: flex-start; }
 .pt-campaign-list .pt-ov-pill,
 .pt-campaign-list .badge-clinic { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.pt-campaign-people summary { cursor: pointer; font-size: 0.85rem; }
+.pt-campaign-people ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.pt-campaign-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 6px 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+.pt-campaign-people li small { grid-column: 1 / -1; }
 .pt-invitations { margin-top: 14px; }
 .pt-invite-email-hint { display: block; color: #7a4e00; line-height: 1.4; }
 .pt-invitation-list .pt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }

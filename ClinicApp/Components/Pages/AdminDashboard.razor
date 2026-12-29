@@ -664,24 +664,34 @@
                     </div>
                 }
                 <div class="pt-card">
-                    <div class="pt-card-head"><h3>Recent campaigns</h3></div>
+                    <div class="pt-card-head"><h3>Recent campaigns</h3><button type="button" class="pt-btn pt-btn--sm" @onclick="LoadWhatsAppLogsAsync">Refresh</button></div>
                     @if (!whatsappLogs.Any()) { <p class="pt-ov-empty">Nothing sent yet.</p> }
                     <ul class="pt-rows pt-campaign-list">
                         @foreach (var log in whatsappLogs.Take(8))
                         {
-                            var badges = WhatsAppLogHelper.GetLogDetailBadges(log.LogDetail);
-                            var errors = WhatsAppLogHelper.GetLogDetailErrors(log.LogDetail);
+                            var people = WhatsAppDeliveryReports.GetRecipients(log.LogDetail, whatsappDeliveries);
                             <li class="pt-row">
                                 <div class="pt-row-main">
                                     <strong>@log.TargetAudience</strong>
                                     <small class="pt-clip">@log.MessageTemplate</small>
                                     <small class="pt-campaign-date">@TimeZoneInfo.ConvertTimeFromUtc(log.SentAt, GetIst()).ToString("dd MMM yyyy, hh:mm tt")</small>
-                                    @foreach (var error in errors.Take(3)) { <small class="pt-err">@error.Recipient: @error.Error</small> }
                                 </div>
                                 <div class="pt-row-actions">
-                                    <span class="pt-ov-pill">@log.Status · @log.RecipientCount</span>
-                                    @foreach (var b in badges.Take(3)) { <span class="badge-clinic @b.Css" style="font-size: 0.65rem;">@b.Label</span> }
+                                    @if (people.Count == 0) { <span class="pt-ov-pill">@log.Status · @log.RecipientCount</span> }
+                                    @foreach (var group in people.GroupBy(p => (p.Status, p.Css))) { <span class="badge-clinic @group.Key.Css" style="font-size: 0.65rem;">@group.Count() @group.Key.Status</span> }
                                 </div>
+                                @if (people.Count > 0)
+                                {
+                                    <details class="pt-campaign-people">
+                                        <summary>Show each person</summary>
+                                        <ul>
+                                            @foreach (var person in people.OrderBy(p => p.Status != "Failed"))
+                                            {
+                                                <li><span>@person.Name</span><strong>@person.Status</strong>@if (person.Reason != null) { <small class="@(person.Status == "Failed" ? "pt-err" : "pt-muted")">@person.Reason</small> }</li>
+                                            }
+                                        </ul>
+                                    </details>
+                                }
                             </li>
                         }
                     </ul>
@@ -809,6 +819,17 @@
                     <div class="pt-field"><label for="s-delay">Pause between messages (ms)</label><input id="s-delay" class="pt-input" type="number" min="100" max="60000" step="100" @bind="settingsBulkDelay" /><small class="pt-muted">Between 100 and 60,000. A longer pause is safer for large lists.</small></div>
                     <div class="pt-field"><label for="s-footer">Opt-out line</label><input id="s-footer" class="pt-input" @bind="settingsOptOut" placeholder="Reply STOP to unsubscribe." /><small class="pt-muted">Added to the end of every bulk message.</small></div>
                 </div>
+            </div>
+            <div class="pt-card pt-form">
+                <div class="pt-card-head"><h3>Delivery status</h3></div>
+                <div class="pt-field"><label for="s-webhook">Webhook address</label><input id="s-webhook" class="pt-input" readonly value="@webhookUrl" onclick="this.select()" /><small class="pt-muted">Keep this address private. Anyone who has it can send false delivery reports.</small></div>
+                <ol class="pt-muted">
+                    <li>In MSG91, open <strong>WhatsApp → Webhook (New) → Create Webhook</strong>.</li>
+                    <li>Choose the WhatsApp service and the event <strong>On Outbound Report Received</strong>.</li>
+                    <li>Paste the address above as the webhook URL, with content type <strong>JSON</strong>.</li>
+                    <li>Keep at least <code>crqid</code>, <code>eventName</code> and <code>reason</code> in the parameters, then click <strong>Create</strong>.</li>
+                </ol>
+                <small class="pt-muted">Messages sent before this was set up stay "Queued".</small>
             </div>
             <details class="pt-card pt-guide">
                 <summary>MSG91 setup guide</summary>
@@ -1063,6 +1084,8 @@
     private List<ClientProfile> clients = new();
     private List<AttendanceRecord> attendanceLogs = new();
     private List<WhatsAppLog> whatsappLogs = new();
+    private Dictionary<string, WhatsAppDelivery> whatsappDeliveries = new();
+    private string webhookUrl = "";
     private List<Appointment> allAppointments = new();
     private List<MealSubmission> mealLogs = new();
     private List<BookingRequest> allBookings = new();
@@ -1230,6 +1253,12 @@
         adminNotificationReference?.Dispose();
     }
 
+    private async Task LoadWhatsAppLogsAsync()
+    {
+        whatsappLogs = await ClinicService.GetRecentWhatsAppLogsAsync();
+        whatsappDeliveries = await ClinicService.GetDeliveriesAsync(whatsappLogs);
+    }
+
     private async Task LoadAdminDataAsync()
     {
         errorMessage = null;
@@ -1238,7 +1267,7 @@
             // One at a time: these share a single DbContext, which cannot run queries in parallel.
             clients              = await ClinicService.GetAllClientsAsync();
             attendanceLogs       = await ClinicService.GetAllAttendanceAsync();
-            whatsappLogs         = await ClinicService.GetRecentWhatsAppLogsAsync();
+            await LoadWhatsAppLogsAsync();
             whatsappLogCount     = await ClinicService.GetWhatsAppLogCountAsync();
             pendingInvoicesTotal = await ClinicService.GetPendingInvoiceTotalAsync();
             pendingFeeClientIds  = (await ClinicService.GetClientsWithPendingInvoicesAsync()).ToHashSet(StringComparer.Ordinal);
@@ -1713,6 +1742,7 @@
         settingsClinicNum = await ClinicService.GetSettingAsync("WhatsApp:ClinicNumber") ?? "";
         settingsBulkDelay = int.TryParse(await ClinicService.GetSettingAsync("WhatsApp:BulkDelayMs"), out var delay) ? delay : 1000;
         settingsOptOut = await ClinicService.GetSettingAsync("WhatsApp:OptOutFooter") ?? "";
+        webhookUrl = NavManager.ToAbsoluteUri($"/webhooks/msg91/{await ClinicService.GetOrCreateWebhookSecretAsync()}").ToString();
     }
 
     // Task 5.5: Save settings to DB
@@ -1791,7 +1821,9 @@
                 return;
             }
             await ClinicService.SendWhatsAppMessageAsync(settingsClinicNum, "ProTouch test message: your WhatsApp connection is working.");
-            settingsTestMsg = "Test message sent successfully.";
+            settingsTestMsg = settingsMode == "MSG91"
+                ? "MSG91 accepted the test message. Check your phone, or its status under WhatsApp → Recent campaigns."
+                : "Test mode: the message was recorded but not sent.";
             settingsTestSuccess = true;
         }
         catch (Exception ex)
@@ -1892,7 +1924,7 @@
             }
             if (result.Sent + result.Simulated > 0)
             {
-                whatsappLogs = await ClinicService.GetRecentWhatsAppLogsAsync();
+                await LoadWhatsAppLogsAsync();
                 whatsappLogCount = await ClinicService.GetWhatsAppLogCountAsync();
             }
         }

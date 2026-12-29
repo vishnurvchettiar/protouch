@@ -27,6 +27,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
     public DbSet<Appointment> Appointments { get; set; }
     public DbSet<PaymentNotification> PaymentNotifications { get; set; }
     public DbSet<WhatsAppLog> WhatsAppLogs { get; set; }
+    public DbSet<WhatsAppDelivery> WhatsAppDeliveries { get; set; }
 
     // Phone OTPs for verification
     public DbSet<PhoneOtp> PhoneOtps { get; set; }

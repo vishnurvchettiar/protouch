@@ -573,6 +573,29 @@ namespace ClinicApp.Migrations
                     b.ToTable("StoredFiles");
                 });
 
+            modelBuilder.Entity("ClinicApp.Data.WhatsAppDelivery", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("WhatsAppDeliveries");
+                });
+
             modelBuilder.Entity("ClinicApp.Data.WhatsAppLog", b =>
                 {
                     b.Property<int>("Id")
