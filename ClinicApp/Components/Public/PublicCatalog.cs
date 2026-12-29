@@ -95,9 +95,10 @@ public static class PublicCatalog
             },
             Treatments: new[]
             {
-                new TreatmentItem("⚡", "Electrotherapy", "Electrical stimulation to reduce pain, speed healing and improve muscle function."),
-                new TreatmentItem("🔊", "Ultrasound Therapy", "Deep tissue ultrasound to reduce inflammation and accelerate tissue repair."),
-                new TreatmentItem("🔌", "TENS", "Transcutaneous electrical nerve stimulation — blocks pain signals and relaxes muscles."),
+                new TreatmentItem("🕯️", "Paraffin Wax Treatment", "A warm paraffin wax bath provides soothing heat for hands and feet. Your physiotherapist can assess its suitability for stiffness and discomfort."),
+                new TreatmentItem("⚡", "Electrotherapy", "Options include IFT, TENS and SWD. Your physiotherapist selects the appropriate modality for your condition."),
+                new TreatmentItem("🔊", "Ultrasound Therapy", "Therapeutic ultrasound uses sound waves as part of an individually assessed physiotherapy plan."),
+                new TreatmentItem("☀️", "RF & IRR Therapy", "Radiofrequency and infrared radiation are additional treatment options selected by your physiotherapist."),
                 new TreatmentItem("🤲", "Manual Therapy", "Hands-on joint mobilisation, soft tissue release and therapeutic massage."),
                 new TreatmentItem("🏃", "Exercise Therapy", "Guided movement and strengthening programmes tailored to your condition."),
                 new TreatmentItem("🧠", "Neurological Rehab", "Specialised exercises and stimulation for stroke, paralysis and nerve conditions."),
@@ -131,7 +132,7 @@ public static class PublicCatalog
             BannerGradient: "linear-gradient(135deg, #4d3a00 0%, #8a6800 100%)",
             HeroImage: "/images/clinic-gallery/gallery-23.jpeg",
             OverviewHeading: "Holistic healing that goes beyond exercise.",
-            OverviewBody: "Our yoga and wellness programmes are built around your specific health conditions — not generic routines. Whether you're managing diabetes, blood pressure, thyroid issues or hormonal imbalances, we design a programme that supports your body's natural healing capacity alongside your medical treatment.",
+            OverviewBody: "Our yoga and wellness programmes are built around your health needs and daily routine. A personalised schedule can support wellbeing alongside your medical treatment. Any change to medication or dosage should be made by your prescribing clinician.",
             KeyStats: new[]
             {
                 new StatItem("8+", "chronic conditions supported"),
@@ -141,7 +142,7 @@ public static class PublicCatalog
             },
             Treatments: new[]
             {
-                new TreatmentItem("🧘", "Personalised Yoga", "Custom asana sequences designed for your specific health condition and fitness level."),
+                new TreatmentItem("🧘", "Personalised Yoga Schedule", "A personalised schedule of yoga postures and breathing practices tailored to your health goals, fitness level and daily routine."),
                 new TreatmentItem("🌬️", "Pranayama", "Breathing techniques to regulate the nervous system, reduce stress and improve organ function."),
                 new TreatmentItem("🥗", "Nutrition Coaching", "Personalised dietary guidance to support your wellness goals alongside your yoga practice."),
                 new TreatmentItem("🌿", "Lifestyle Counselling", "Holistic guidance on sleep, stress management and daily habits for lasting health."),
