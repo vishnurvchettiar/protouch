@@ -289,15 +289,17 @@
                     <span class="pt-ov-status pt-ov-status--ok">Client</span>
                     <p>Sees their own dashboard, logs weight and meals, books appointments and reads their diet plan.</p>
                     <span class="pt-ov-status pt-ov-status--info">Invite-only</span>
-                    <p>Clients activate through their email invitation link and choose their own password.</p>
+                    <p>Clients open their invitation link, enter the activation code you give them and choose their own password.</p>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(lastCreatedEmail))
                 {
                     <div class="pt-created">
                         <h4>Invitation ready</h4>
                         <div class="credential-row"><span>Client</span><strong>@lastCreatedEmail</strong></div>
-                        <small class="pt-ov-sub">This link expires in 1 hour. Creating another invitation invalidates the previous link.</small>
+                        <div class="credential-row"><span>Activation code</span><strong>@lastActivationCode</strong></div>
+                        <small class="pt-ov-sub">The client needs both the link and this code. They expire in 1 hour. Creating another invitation invalidates the previous link.</small>
                         @if (!string.IsNullOrWhiteSpace(lastCredentialWhatsAppLink)) { <a class="pt-btn pt-btn--pri" target="_blank" rel="noopener" href="@lastCredentialWhatsAppLink">Send activation link via WhatsApp</a> }
+                        @if (!string.IsNullOrWhiteSpace(lastCodeWhatsAppLink)) { <a class="pt-btn" target="_blank" rel="noopener" href="@lastCodeWhatsAppLink">Send code via WhatsApp</a> }
                     </div>
                 }
             </div>
@@ -328,6 +330,7 @@
                             <div class="pt-row-main">
                                 <strong>@invitation.FullName</strong>
                                 <small>@invitation.Email · +@invitation.PhoneNumber</small>
+                                <small>Activation code: <strong>@(invitation.ActivationCode ?? "none, regenerate the link")</strong></small>
                                 <small>Invited @TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(invitation.InvitedAtUtc, DateTimeKind.Utc), GetIst()).ToString("dd MMM, hh:mm tt") · @InvitationTimeLeft(invitation)</small>
                             </div>
                             <div class="pt-row-actions">
@@ -1091,7 +1094,7 @@
     private bool checkingInviteEmail;
     private string invitationEmailHint = "";
     private string newName = "", newEmail = "", newPhone = "", newNotes = "", createUserMessage = "";
-    private string lastCreatedEmail = "", lastCredentialWhatsAppLink = "";
+    private string lastCreatedEmail = "", lastCredentialWhatsAppLink = "", lastActivationCode = "", lastCodeWhatsAppLink = "";
     private double newStartWeight = 70, newTargetWeight = 65, newHeight = 170;
     private bool creatingUser, createUserSuccess;
     private bool loadingInvitations;
@@ -1232,26 +1235,15 @@
         errorMessage = null;
         try
         {
-            // Fan-out all data loads in parallel (task 4.2)
-            var clientsTask       = ClinicService.GetAllClientsAsync();
-            var attendanceTask    = ClinicService.GetAllAttendanceAsync();
-            var whatsappTask      = ClinicService.GetRecentWhatsAppLogsAsync();
-            var whatsappCountTask = ClinicService.GetWhatsAppLogCountAsync();
-            var pendingFeesTask   = ClinicService.GetPendingInvoiceTotalAsync();
-            var pendingFeeClientsTask = ClinicService.GetClientsWithPendingInvoicesAsync();
-            var appointmentsTask  = ClinicService.GetAllAppointmentsAsync();
-            var bookingsTask      = ClinicService.GetAllBookingRequestsAsync();
-
-            await Task.WhenAll(clientsTask, attendanceTask, whatsappTask, whatsappCountTask, pendingFeesTask, pendingFeeClientsTask, appointmentsTask, bookingsTask);
-
-            clients         = clientsTask.Result;
-            attendanceLogs  = attendanceTask.Result;
-            whatsappLogs    = whatsappTask.Result;
-            whatsappLogCount = whatsappCountTask.Result;
-            pendingInvoicesTotal = pendingFeesTask.Result;
-            pendingFeeClientIds = pendingFeeClientsTask.Result.ToHashSet(StringComparer.Ordinal);
-            allAppointments = appointmentsTask.Result;
-            allBookings     = bookingsTask.Result;
+            // One at a time: these share a single DbContext, which cannot run queries in parallel.
+            clients              = await ClinicService.GetAllClientsAsync();
+            attendanceLogs       = await ClinicService.GetAllAttendanceAsync();
+            whatsappLogs         = await ClinicService.GetRecentWhatsAppLogsAsync();
+            whatsappLogCount     = await ClinicService.GetWhatsAppLogCountAsync();
+            pendingInvoicesTotal = await ClinicService.GetPendingInvoiceTotalAsync();
+            pendingFeeClientIds  = (await ClinicService.GetClientsWithPendingInvoicesAsync()).ToHashSet(StringComparer.Ordinal);
+            allAppointments      = await ClinicService.GetAllAppointmentsAsync();
+            allBookings          = await ClinicService.GetAllBookingRequestsAsync();
 
             pendingBookingsCount  = allBookings.Count(b => b.Status == "Pending");
 
@@ -1498,6 +1490,9 @@
         lastCreatedEmail = invitation.Email;
         lastCredentialWhatsAppLink = ClinicService.BuildWhatsAppLink(invitation.PhoneNumber,
             $"Hello {invitation.FullName}, ProTouch has invited you to activate your client account. Open this secure link and set your password: {activationUrl}");
+        lastActivationCode = invitation.ActivationCode ?? "";
+        lastCodeWhatsAppLink = ClinicService.BuildWhatsAppLink(invitation.PhoneNumber,
+            $"Your ProTouch activation code is {lastActivationCode}. Enter it on the activation page. It expires with your invitation link.");
     }
 
     private async Task SendInvitationEmailAsync(ClientInvitation invitation)

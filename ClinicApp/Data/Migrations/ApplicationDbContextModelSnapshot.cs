@@ -213,6 +213,10 @@ namespace ClinicApp.Migrations
                     b.Property<DateTime?>("AcceptedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ActivationCode")
+                        .HasMaxLength(6)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DoctorNotes")
                         .IsRequired()
                         .HasMaxLength(1000)

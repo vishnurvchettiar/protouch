@@ -95,7 +95,7 @@
             statusMessage = "No phone number provided to resend OTP.";
             return;
         }
-        if (!Environment.IsDevelopment() && ClinicService.GetWhatsAppMode() != "Twilio")
+        if (!Environment.IsDevelopment() && !ClinicService.IsOtpDeliveryLive())
         {
             statusMessage = "Phone verification is temporarily unavailable. Please contact the clinic.";
             return;

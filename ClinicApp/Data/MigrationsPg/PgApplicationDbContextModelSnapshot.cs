@@ -224,6 +224,10 @@ namespace ClinicApp.Data.MigrationsPg
                     b.Property<DateTime?>("AcceptedAtUtc")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<string>("ActivationCode")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)");
+
                     b.Property<string>("DoctorNotes")
                         .IsRequired()
                         .HasMaxLength(1000)
