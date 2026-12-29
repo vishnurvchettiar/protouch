@@ -102,7 +102,7 @@ Local development uses SQLite by default. Production requires MongoDB Atlas or a
 - **Logs:** written as one JSON object per line. Search by `LogLevel` or `Category`.
 - **Tracing and p95 response time:** set `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_EXPORTER_OTLP_HEADERS` for the key) to any OpenTelemetry service. Nothing is sent without it. Webhook requests are never traced, because their address contains a secret.
 - **Limits:** 20 sign-in requests and 1,000 other requests a minute per visitor.
-- **One instance only:** live page connections and form limits are kept in memory. Before running more than one instance, add sticky sessions and move the limits to a shared store.
+- **One instance only:** live page connections, form limits and the check that stops double bookings are kept in memory. Before running more than one instance, add sticky sessions and move the limits to a shared store.
 - **Checks:** every pull request runs the tests, a package vulnerability scan and a start-up test of the real Docker image. Dependabot proposes package updates weekly.
 
 ## MongoDB Atlas and Render

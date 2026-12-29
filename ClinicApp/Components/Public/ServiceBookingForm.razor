@@ -43,10 +43,9 @@ else
                        class="@(string.IsNullOrEmpty(phoneError) ? "" : "bad")" />
                 @if (!string.IsNullOrEmpty(phoneError)) { <span class="err">@phoneError</span> }
             </div>
-            <div class="fld">
-                <label for="sb-date">Preferred date &amp; time *</label>
-                <input id="sb-date" type="datetime-local" @bind="preferredDate"
-                       class="@(string.IsNullOrEmpty(dateError) ? "" : "bad")" />
+            <div class="fld wide">
+                <span class="slotp-label">Choose a day and time *</span>
+                <SlotPicker @bind-Value="slot" />
                 @if (!string.IsNullOrEmpty(dateError)) { <span class="err">@dateError</span> }
             </div>
             <div class="fld">
@@ -88,8 +87,7 @@ else
 
     private string fullName = "";
     private string phoneNumber = "";
-    private static readonly TimeZoneInfo ClinicTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-    private DateTime preferredDate = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, ClinicTimeZone).Date.AddDays(1).AddHours(10);
+    private DateTime? slot;
     private string notes = "";
     private string condition = "";
 
@@ -118,14 +116,10 @@ else
         if (digits == null)
         { phoneError = "Enter a phone number with its country code, such as +44 or +91."; valid = false; }
 
-        var now = DateTime.UtcNow;
-        var prefUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(preferredDate, DateTimeKind.Unspecified), ClinicTimeZone);
-        if (prefUtc < now.AddHours(1))
-        { dateError = "Please choose a time at least 1 hour from now."; valid = false; }
-        else if (prefUtc > now.AddDays(90))
-        { dateError = "Preferred date must be within the next 90 days."; valid = false; }
+        if (slot == null) { dateError = "Please choose a day and time."; valid = false; }
 
         if (!valid) return;
+        var time = slot!.Value;
 
         submitting = true;
         try
@@ -140,14 +134,14 @@ else
                 FullName = trimName,
                 PhoneNumber = digits!,
                 ServiceType = ServiceName,
-                PreferredDate = prefUtc,
+                PreferredDate = time,
                 Notes = noteText
             };
             await ClinicService.SubmitBookingRequestAsync(request);
 
             submittedName = trimName;
             submittedService = ServiceName;
-            submittedDate = preferredDate.ToString("dd MMM yyyy, hh:mm tt");
+            submittedDate = ClinicTime.FromUtc(time).ToString("dd MMM yyyy, hh:mm tt");
             submittedPhone = phoneNumber ?? "";
             bookingSuccess = true;
         }

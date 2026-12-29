@@ -29,8 +29,9 @@ public class PublicFormLimiterTests
         var db = TestDbFactory.CreateInMemoryDb();
         var config = new ConfigurationBuilder().AddInMemoryCollection([new("WhatsApp:Mode", "Mock"), new("WhatsApp:ClinicNumber", "9999999999")]).Build();
         var service = new ClinicService(db, config, NullLogger<ClinicService>.Instance, formLimiter: new PublicFormLimiter());
+        var nextTime = DateTime.UtcNow.AddDays(1); // every booking gets its own slot
         Task<int> Book(string phone) => service.SubmitBookingRequestAsync(new BookingRequest
-        { FullName = "Test Person", PhoneNumber = phone, ServiceType = "Yoga", PreferredDate = DateTime.UtcNow.AddDays(1) });
+        { FullName = "Test Person", PhoneNumber = phone, ServiceType = "Yoga", PreferredDate = nextTime = nextTime.AddHours(1) });
 
         for (var i = 0; i < 3; i++) await Book("+919876543210");
         await Assert.ThrowsAsync<ArgumentException>(() => Book("+91 98765 43210"));

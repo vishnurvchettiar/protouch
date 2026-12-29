@@ -64,9 +64,8 @@ else
                 @if (!string.IsNullOrWhiteSpace(phoneError)) { <span class="err">@phoneError</span> }
             </div>
             <div class="fld wide">
-                <label for="bk-date">Preferred date &amp; time *</label>
-                <input id="bk-date" type="datetime-local" @bind="preferredDate"
-                       class="@(string.IsNullOrWhiteSpace(dateError) ? "" : "bad")" />
+                <span class="slotp-label">Choose a day and time *</span>
+                <SlotPicker @bind-Value="slot" />
                 @if (!string.IsNullOrWhiteSpace(dateError)) { <span class="err">@dateError</span> }
             </div>
             <div class="fld wide">
@@ -91,8 +90,7 @@ else
 
     private string fullName = "";
     private string phoneNumber = "";
-    private static readonly TimeZoneInfo ClinicTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-    private DateTime preferredDate = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, ClinicTimeZone).Date.AddDays(1).AddHours(10);
+    private DateTime? slot;
     private string notes = "";
     private string selectedService = "";
 
@@ -146,12 +144,10 @@ else
 
         if (string.IsNullOrWhiteSpace(selectedService)) { serviceError = "Please select a service."; valid = false; }
 
-        var now = DateTime.UtcNow;
-        var preferredUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(preferredDate, DateTimeKind.Unspecified), ClinicTimeZone);
-        if (preferredUtc < now.AddHours(1)) { dateError = "Please select a date and time at least 1 hour in the future."; valid = false; }
-        else if (preferredUtc > now.AddDays(90)) { dateError = "Preferred date must be within the next 90 days."; valid = false; }
+        if (slot == null) { dateError = "Please choose a day and time."; valid = false; }
 
         if (!valid) return;
+        var time = slot!.Value;
 
         submitting = true;
         try
@@ -161,7 +157,7 @@ else
                 FullName = trimmedName,
                 PhoneNumber = phoneDigits!,
                 ServiceType = selectedService,
-                PreferredDate = preferredUtc,
+                PreferredDate = time,
                 Notes = (notes ?? "").Trim()
             };
 
@@ -169,7 +165,7 @@ else
 
             submittedName = trimmedName;
             submittedService = selectedService;
-            submittedDate = preferredDate.ToString("dd MMM yyyy, hh:mm tt");
+            submittedDate = ClinicTime.FromUtc(time).ToString("dd MMM yyyy, hh:mm tt");
             submittedPhone = phoneNumber ?? "";
             bookingSuccess = true;
         }
