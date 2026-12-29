@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Docker restores before the .razor files are copied, so .NET 10 cannot tell on its own that blazor.web.js is needed. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>aspnet-ClinicApp-f2769b75-3705-49ed-8e77-f9ea83faab6a</UserSecretsId>
