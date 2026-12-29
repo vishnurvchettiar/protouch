@@ -52,29 +52,26 @@ public class PasswordResetFlowIdentityRegressionTests
         Assert.Contains($"FormName=\"{expectedFormName}\"", content);
     }
 
-    // Legacy reset links must route through phone OTP rather than accept a direct password change.
+    // The emailed link opens this page, which only changes the password with a valid Identity token.
     [Fact]
-    public void ResetPassword_RoutesToPhoneOtpRecovery()
+    public void ResetPassword_RequiresTheEmailedToken()
     {
         var content = File.ReadAllText(ResetPasswordPath);
 
-        Assert.Contains("Phone verification required", content);
         Assert.Contains("href=\"/Account/ForgotPassword\"", content);
-        Assert.DoesNotContain("<EditForm", content);
-        Assert.DoesNotContain("ResetPasswordAsync", content);
+        Assert.Contains("FormName=\"reset-password\"", content);
+        Assert.Contains("ResetPasswordAsync(user, token, Input.Password)", content);
     }
 
-    // Requirement 5.2, 5.7 — ForgotPassword.razor preserves token generation call and redirect target
+    // Requirement 5.2, 5.7 — ForgotPassword.razor emails a single-use token and never says whether the account exists
     [Fact]
     public void ForgotPassword_PreservesIdentityBehavior()
     {
         var content = File.ReadAllText(ForgotPasswordPath);
 
         Assert.Contains("GeneratePasswordResetTokenAsync", content);
-        Assert.Contains("SendOtpAsync", content);
-        Assert.Contains("VerifyOtpAsync", content);
-        Assert.Contains("ResetPasswordAsync", content);
-        Assert.Contains("Account/ForgotPasswordConfirmation", content);
+        Assert.Contains("SendPasswordResetLinkAsync", content);
+        Assert.Contains("If an account matches that email", content);
     }
 
     // Requirement 2.4 — legacy Bootstrap classes must be fully retired from these 3 pages

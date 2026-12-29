@@ -1,3 +1,5 @@
+using Polly;
+using Polly.CircuitBreaker;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,6 +36,29 @@ public class ClinicService
     private readonly IFileStorage? _fileStorage;
     private readonly ILogger<ClinicService> _logger;
     private readonly AdminNotificationService? _adminNotifications;
+
+    // If MSG91 keeps failing, stop calling it for a minute instead of making every page wait for its timeout.
+    // Messages are never retried automatically: a retry after a timeout could send the same message twice.
+    private static readonly ResiliencePipeline<HttpResponseMessage> Msg91Breaker = new ResiliencePipelineBuilder<HttpResponseMessage>()
+        .AddCircuitBreaker(new CircuitBreakerStrategyOptions<HttpResponseMessage>
+        {
+            FailureRatio = 0.8,
+            MinimumThroughput = 4,
+            SamplingDuration = TimeSpan.FromMinutes(2),
+            BreakDuration = TimeSpan.FromMinutes(1),
+            ShouldHandle = new PredicateBuilder<HttpResponseMessage>()
+                .Handle<HttpRequestException>().Handle<TaskCanceledException>()
+                .HandleResult(response => (int)response.StatusCode >= 500)
+        }).Build();
+
+    private static async Task<HttpResponseMessage> SendToMsg91Async(HttpRequestMessage request)
+    {
+        try { return await Msg91Breaker.ExecuteAsync(async token => await MessagingHttp.SendAsync(request, token)); }
+        catch (BrokenCircuitException ex)
+        {
+            throw new InvalidOperationException("MSG91 is not responding right now. Please try again in a minute.", ex);
+        }
+    }
 
     private static HttpClient CreateMessagingHttpClient()
     {
@@ -162,7 +187,7 @@ public class ClinicService
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
         request.Headers.TryAddWithoutValidation("authkey", config.AuthKey);
         request.Content = JsonContent.Create(new { });
-        using var response = await MessagingHttp.SendAsync(request);
+        using var response = await SendToMsg91Async(request);
         var body = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode || !IsMsg91Success(body))
             throw new InvalidOperationException($"MSG91 could not send the OTP (HTTP {(int)response.StatusCode}). Check the auth key, SMS template and account balance.");
@@ -196,7 +221,7 @@ public class ClinicService
         request.Headers.TryAddWithoutValidation("authkey", config.AuthKey);
         request.Headers.Accept.ParseAdd("application/json");
         request.Content = JsonContent.Create(payload);
-        using var response = await MessagingHttp.SendAsync(request);
+        using var response = await SendToMsg91Async(request);
         var body = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode || !IsMsg91Success(body))
         {
@@ -810,6 +835,10 @@ public class ClinicService
 
     public async Task<int> SubmitBookingRequestAsync(BookingRequest request)
     {
+        // Switches for the public forms: set Features__Bookings or Features__Feedback to false to pause one.
+        if (!_config.GetValue("Features:Bookings", true))
+            throw new ArgumentException("Online booking is paused right now. Please call or WhatsApp the clinic.");
+
         // Validate FullName (2–100 chars)
         if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length < 2 || request.FullName.Trim().Length > 100)
             throw new ArgumentException("Full name must be between 2 and 100 characters.", nameof(request));
@@ -1721,6 +1750,8 @@ public class ClinicService
         if (trimmed?.Length > 500)
             throw new ArgumentException("Comment must not exceed 500 characters.", nameof(comment));
 
+        if (!_config.GetValue("Features:Feedback", true))
+            throw new InvalidOperationException("Feedback is paused right now.");
         if (_formLimiter?.TryUse("feedback", 30) == false)
             throw new InvalidOperationException("Too much feedback was sent in the last hour.");
 

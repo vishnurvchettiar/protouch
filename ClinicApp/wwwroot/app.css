@@ -8112,3 +8112,19 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 @media (max-width: 520px) {
     .pt-auth-steps li { font-size: 0.72rem; padding: 6px 8px; }
 }
+
+/* Dashboard pop-up messages and loading placeholders */
+.pt-toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1200; display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: calc(100vw - 32px); }
+.pt-toast { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 16px; border-radius: 10px; background: #14281d; color: #fff; font-size: 0.86rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); animation: pt-toast-in 0.18s ease-out; }
+.pt-toast--bad { background: #9b1c1c; }
+.pt-toast button { border: 0; background: none; color: #8ff0b4; font-weight: 700; padding: 6px; }
+.pt-skel { display: grid; gap: 14px; }
+.pt-skel i { display: block; border-radius: 12px; background: linear-gradient(90deg, #e3ece6 25%, #f1f6f3 50%, #e3ece6 75%); background-size: 200% 100%; animation: pt-skel-move 1.4s linear infinite; }
+.pt-skel-title { width: 220px; max-width: 60%; height: 30px; }
+.pt-skel-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+.pt-skel-cards i { height: 96px; }
+.pt-skel-panel { height: 210px; }
+@keyframes pt-toast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pt-skel-move { to { background-position: -200% 0; } }
+@media (max-width: 900px) { .pt-toasts { bottom: 84px; } }
+@media (prefers-reduced-motion: reduce) { .pt-toast, .pt-skel i { animation: none; } }

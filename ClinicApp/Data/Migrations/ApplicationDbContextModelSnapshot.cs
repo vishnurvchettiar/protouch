@@ -15,7 +15,7 @@ namespace ClinicApp.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "9.0.19");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("ClinicApp.Data.ApplicationUser", b =>
                 {
@@ -115,6 +115,8 @@ namespace ClinicApp.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AppointmentDate");
+
                     b.HasIndex("UserId");
 
                     b.ToTable("Appointments");
@@ -156,6 +158,8 @@ namespace ClinicApp.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CheckInTime");
 
                     b.HasIndex("UserId");
 
@@ -200,6 +204,8 @@ namespace ClinicApp.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SubmittedAt");
 
                     b.ToTable("BookingRequests");
                 });
@@ -499,6 +505,8 @@ namespace ClinicApp.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PhoneNumber", "CreatedAt");
+
                     b.ToTable("PhoneOtps");
                 });
 
@@ -517,6 +525,8 @@ namespace ClinicApp.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Key");
 
                     b.ToTable("Settings");
                 });
@@ -538,6 +548,8 @@ namespace ClinicApp.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SubmittedAt");
 
                     b.ToTable("SiteFeedbacks");
                 });
@@ -625,6 +637,8 @@ namespace ClinicApp.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SentAt");
 
                     b.ToTable("WhatsAppLogs");
                 });

@@ -95,6 +95,16 @@ dotnet run --project ClinicApp\ClinicApp.csproj
 
 Local development uses SQLite by default. Production requires MongoDB Atlas or a configured PostgreSQL database; it will fail at startup rather than silently saving to Render's temporary filesystem.
 
+## Running in production
+
+- **Health check:** set Render's **Health Check Path** to `/health/ready`. It checks the database and that the Blazor script was published, so Render keeps the previous version running when a new build is broken.
+- **Pause a public form:** set `Features__Bookings=false` or `Features__Feedback=false` in Render.
+- **Logs:** written as one JSON object per line. Search by `LogLevel` or `Category`.
+- **Tracing and p95 response time:** set `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_EXPORTER_OTLP_HEADERS` for the key) to any OpenTelemetry service. Nothing is sent without it. Webhook requests are never traced, because their address contains a secret.
+- **Limits:** 20 sign-in requests and 1,000 other requests a minute per visitor.
+- **One instance only:** live page connections and form limits are kept in memory. Before running more than one instance, add sticky sessions and move the limits to a shared store.
+- **Checks:** every pull request runs the tests, a package vulnerability scan and a start-up test of the real Docker image. Dependabot proposes package updates weekly.
+
 ## MongoDB Atlas and Render
 
 Create an Atlas database user with read/write access only to the `protouch` database. In Render, add these environment variables to the web service:
