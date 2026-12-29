@@ -8,7 +8,7 @@ ASP.NET Core 9 / Blazor Server clinic management portal.
 - Real profile-photo upload and meal-photo upload to `wwwroot/uploads`.
 - Daily check-in focused on weight, meal photo and diet/activity notes. Calorie/macro UI has been removed.
 - Admin client directory, client inspector, visit check-in/out and billing.
-- Invite-only client onboarding. Clients activate from a one-hour invitation link and choose their own password.
+- Invite-only client onboarding. Clients open a one-hour invitation link, enter the activation code shown to the admin and choose their own password.
 - WhatsApp-first communication center with audience filters and prefilled `wa.me` links for each recipient.
 - Fee reminder, diet reminder and appointment reminder templates.
 - WhatsApp activity log. Manual mode does not silently send messages; each message is opened in WhatsApp for the clinic operator to review/send.
@@ -62,13 +62,13 @@ Choose **MSG91 (live)** and save. Keep the mode on **Test (simulated)** until th
 
 The OTP endpoint sends SMS through MSG91. The admin WhatsApp center sends approved MSG91 templates in batches of up to 100 recipients; configure the WhatsApp template with a single body variable for the personalized campaign message. WhatsApp template approval and an integrated WhatsApp Business number are required by MSG91 before live delivery.
 
-Admin-created accounts require a valid WhatsApp number and receive a cryptographically random temporary password. Login requires a one-time code sent by SMS through MSG91. Production sign-in therefore requires **MSG91 (live)** mode; test codes are shown only in Development.
+Sign-in needs only an email and password, so it does not depend on MSG91 or any other messaging provider.
 
-For Render, configure `WhatsApp__Mode=MSG91`, `MSG91__AuthKey` and `MSG91__OtpTemplateId` as environment variables. Do this before the first production sign-in: the admin Settings page is itself behind the SMS code. Values saved in Settings take precedence over environment variables. Keep the auth key secret.
+To add a client, create an invitation in the Admin dashboard. The admin sees a 6-digit activation code next to the invitation and passes it to the client. The client opens the invitation link, enters the code and chooses a password. The link and code expire after one hour, and five wrong codes lock the invitation for 15 minutes.
 
 ### Meta Cloud API for bulk WhatsApp campaigns
 
-Bulk campaigns can use Meta Cloud API separately from the provider used for login OTP delivery. In the admin **Settings** page, choose **Meta Cloud API** under **Bulk provider**. Configure these secrets in the Render service environment (do not save the access token in MongoDB or source control):
+Bulk campaigns can use Meta Cloud API separately from MSG91. In the admin **Settings** page, choose **Meta Cloud API** under **Bulk provider**. Configure these secrets in the Render service environment (do not save the access token in MongoDB or source control):
 
 - `WhatsApp__Meta__AccessToken` — a durable Meta system-user access token with `business_management`, `whatsapp_business_management`, and `whatsapp_business_messaging` permissions and access to the clinic's WhatsApp account.
 - `WhatsApp__Meta__PhoneNumberId` — the business phone-number ID from Meta's WhatsApp API Setup panel (not the displayed phone number).

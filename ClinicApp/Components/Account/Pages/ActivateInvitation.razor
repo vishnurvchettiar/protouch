@@ -1,6 +1,5 @@
 @page "/Account/ActivateInvitation"
 @layout AuthLayout
-@rendermode InteractiveServer
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Identity
 @using ClinicApp.Data
@@ -24,10 +23,12 @@
     }
     else
     {
-        <p class="pt-auth-subheading">Invitation for <strong>@invitation.FullName</strong>. Create a password to finish setting up your account.</p>
+        <p class="pt-auth-subheading">Invitation for <strong>@invitation.FullName</strong>. Enter the activation code the clinic gave you and create a password.</p>
         @if (!string.IsNullOrWhiteSpace(message)) { <div class="pt-auth-alert pt-auth-alert--error" role="alert">@message</div> }
         <EditForm Model="Input" OnValidSubmit="Activate" FormName="activate-invite" method="post">
             <DataAnnotationsValidator /><ValidationSummary class="pt-auth-field-error" />
+            <div class="pt-auth-field"><label for="code">Activation code</label><InputText id="code" @bind-Value="Input.Code" class="pt-auth-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code from the clinic" /></div>
+            <ValidationMessage For="() => Input.Code" class="pt-auth-field-error" />
             <div class="pt-auth-field"><label for="password">Password</label><InputText id="password" @bind-Value="Input.Password" type="password" class="pt-auth-input" autocomplete="new-password" /></div>
             <ValidationMessage For="() => Input.Password" class="pt-auth-field-error" />
             <div class="pt-auth-field"><label for="confirm">Confirm password</label><InputText id="confirm" @bind-Value="Input.ConfirmPassword" type="password" class="pt-auth-input" autocomplete="new-password" /></div>
@@ -65,6 +66,8 @@
     private async Task Activate()
     {
         if (invitation == null) return;
+        message = ClinicService.CheckActivationCode(invitation, Input.Code);
+        if (message != null) return;
         var existingAccount = await UserManager.FindByEmailAsync(invitation.Email);
         var phoneAlreadyRegistered = await ClinicService.IsPhoneRegisteredAsync(invitation.PhoneNumber);
         if (existingAccount != null || phoneAlreadyRegistered)
@@ -99,6 +102,8 @@
 
     private sealed class InputModel
     {
+        [Required(ErrorMessage = "Enter the activation code."), RegularExpression(@"^\s*\d{6}\s*$", ErrorMessage = "Enter the 6-digit activation code.")]
+        public string Code { get; set; } = "";
         [Required, StringLength(100, MinimumLength = 8), RegularExpression(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,100}$", ErrorMessage = "Use at least 8 characters with uppercase, lowercase and a number.")]
         public string Password { get; set; } = "";
         [Required, Compare(nameof(Password), ErrorMessage = "Passwords do not match.")] public string ConfirmPassword { get; set; } = "";

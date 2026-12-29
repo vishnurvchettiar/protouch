@@ -130,6 +130,10 @@ public class ClientInvitation
     [Required, MaxLength(20)]
     public string Status { get; set; } = "Pending";
 
+    /// <summary>6-digit code shown to the admin, who passes it to the client. Null on invitations made before codes existed.</summary>
+    [MaxLength(6)]
+    public string? ActivationCode { get; set; }
+
     public DateTime InvitedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime ExpiresAtUtc { get; set; } = DateTime.UtcNow.AddHours(1);
     public DateTime? AcceptedAtUtc { get; set; }

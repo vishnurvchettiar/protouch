@@ -1293,6 +1293,9 @@ public class ClinicService
         return c == null ? "your mobile number" : $"+91 ••••• ••{c[^3..]}";
     }
 
+    private static string NewOtpCode() =>
+        System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, (int)Math.Pow(10, OtpDigits)).ToString($"D{OtpDigits}");
+
     private static string HashOtp(string phone, string code)
     {
         var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{phone}:{code}"));
@@ -1352,6 +1355,7 @@ public class ClinicService
             Height = height,
             DoctorNotes = (doctorNotes ?? string.Empty).Trim(),
             Status = "Pending",
+            ActivationCode = NewOtpCode(),
             InvitedAtUtc = now,
             ExpiresAtUtc = now.AddHours(1)
         };
@@ -1392,6 +1396,34 @@ public class ClinicService
         await _db.ClientInvitations.FirstOrDefaultAsync(invitation =>
             invitation.Id == id && invitation.Status == "Pending" && invitation.ExpiresAtUtc > DateTime.UtcNow);
 
+    /// <summary>
+    /// Checks the activation code the clinic gave the client. Returns null when it is right, otherwise the message to show.
+    /// Five wrong tries lock the invitation for 15 minutes.
+    /// </summary>
+    public string? CheckActivationCode(ClientInvitation invitation, string? code)
+    {
+        if (string.IsNullOrEmpty(invitation.ActivationCode))
+            return "This invitation has no activation code. Ask the clinic to send you a fresh link.";
+
+        var key = $"invitation:{invitation.Id}";
+        var now = DateTime.UtcNow;
+        if (OtpWrongTries.TryGetValue(key, out var tries) && now - tries.Since > OtpLockout)
+        {
+            OtpWrongTries.TryRemove(key, out _);
+            tries = default;
+        }
+        if (tries.Wrong >= OtpMaxWrongTries)
+            return "Too many wrong codes. Try again in 15 minutes or ask the clinic for a fresh link.";
+
+        if (string.Equals(invitation.ActivationCode, (code ?? "").Trim(), StringComparison.Ordinal))
+        {
+            OtpWrongTries.TryRemove(key, out _);
+            return null;
+        }
+        OtpWrongTries.AddOrUpdate(key, (1, now), (_, t) => (t.Wrong + 1, now));
+        return "That activation code is not correct. Check the code the clinic gave you.";
+    }
+
     public async Task<bool> AcceptClientInvitationAsync(Guid id)
     {
         var invitation = await GetActiveClientInvitationAsync(id);
@@ -1430,7 +1462,7 @@ public class ClinicService
         if (recent.Count >= OtpMaxPerHour)
             return new OtpSendResult(false, "Too many codes were requested for this number. Try again in an hour.", 3600, null);
 
-        var code = System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, (int)Math.Pow(10, OtpDigits)).ToString($"D{OtpDigits}");
+        var code = NewOtpCode();
         foreach (var old in recent.Where(o => !o.IsUsed)) old.IsUsed = true; // only the newest code works
         _db.PhoneOtps.Add(new PhoneOtp
         {
