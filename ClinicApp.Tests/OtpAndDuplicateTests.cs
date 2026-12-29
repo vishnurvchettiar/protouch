@@ -34,6 +34,20 @@ public class OtpAndDuplicateTests
         Assert.Equal(expected, ClinicService.CanonicalPhone(input));
     }
 
+    [Theory]
+    [InlineData("MSG91", true)]
+    [InlineData("msg91", true)]
+    [InlineData("Mock", false)]
+    [InlineData("Twilio", false)] // retired provider
+    public async Task OtpDelivery_IsLiveOnlyWithMsg91(string mode, bool live)
+    {
+        var db = TestDbFactory.CreateInMemoryDb();
+        var service = TestDbFactory.CreateClinicService(db);
+        await service.SetSettingAsync("WhatsApp:Mode", mode);
+
+        Assert.Equal(live, service.IsOtpDeliveryLive());
+    }
+
     [Fact]
     public void MaskPhone_ShowsOnlyTheLastThreeDigits()
     {

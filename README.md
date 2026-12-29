@@ -62,9 +62,9 @@ Choose **MSG91 (live)** and save. Keep the mode on **Test (simulated)** until th
 
 The OTP endpoint sends SMS through MSG91. The admin WhatsApp center sends approved MSG91 templates in batches of up to 100 recipients; configure the WhatsApp template with a single body variable for the personalized campaign message. WhatsApp template approval and an integrated WhatsApp Business number are required by MSG91 before live delivery.
 
-Admin-created accounts require a valid WhatsApp number and receive a cryptographically random temporary password. With live Twilio delivery enabled, the app sends the login and temporary password through WhatsApp; credential messages are not stored in the WhatsApp log. In Manual/Test mode, the admin dashboard provides a prefilled WhatsApp link and the admin must press **Send** in WhatsApp. Login and password-recovery require a one-time WhatsApp code. Production sign-in therefore requires working live WhatsApp delivery; test codes are shown only in Development.
+Admin-created accounts require a valid WhatsApp number and receive a cryptographically random temporary password. Login requires a one-time code sent by SMS through MSG91. Production sign-in therefore requires **MSG91 (live)** mode; test codes are shown only in Development.
 
-For Render, configure `WhatsApp__Mode=Twilio`, `WhatsApp__Twilio__AccountSid`, `WhatsApp__Twilio__AuthToken`, and `WhatsApp__Twilio__From` as environment variables, or enter the Twilio settings in the admin WhatsApp settings panel. Keep the auth token secret. Twilio/WhatsApp may require an approved template when the recipient has not recently messaged the clinic.
+For Render, configure `WhatsApp__Mode=MSG91`, `MSG91__AuthKey` and `MSG91__OtpTemplateId` as environment variables. Do this before the first production sign-in: the admin Settings page is itself behind the SMS code. Values saved in Settings take precedence over environment variables. Keep the auth key secret.
 
 ### Meta Cloud API for bulk WhatsApp campaigns
 

@@ -97,6 +97,9 @@ public class ClinicService
         return string.Equals(configured, "MSG91", StringComparison.OrdinalIgnoreCase) ? "MSG91" : "Mock";
     }
 
+    /// <summary>True when verification codes are really sent (MSG91 SMS) instead of simulated.</summary>
+    public bool IsOtpDeliveryLive() => GetWhatsAppMode() == "MSG91";
+
     public async Task SetSettingAsync(string key, string value)
     {
         var setting = await _db.Settings.FirstOrDefaultAsync(s => s.Key == key);
@@ -1400,7 +1403,7 @@ public class ClinicService
     }
 
     /// <summary>
-    /// Sends a 6 digit code to the number over WhatsApp. Limits: one code every 30 seconds and five an hour per number.
+    /// Sends a 6 digit code to the number by SMS. Limits: one code every 30 seconds and five an hour per number.
     /// Codes are stored hashed, last 5 minutes and work once.
     /// </summary>
     public async Task<OtpSendResult> SendOtpAsync(string? phone)

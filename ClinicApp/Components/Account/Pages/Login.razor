@@ -68,13 +68,13 @@
                     }
                     @if (!string.IsNullOrWhiteSpace(testCode) && Environment.IsDevelopment())
                     {
-                        <div class="pt-auth-testcode" role="status">Development only: WhatsApp is in test mode. Code: <strong>@testCode</strong></div>
+                        <div class="pt-auth-testcode" role="status">Development only: messaging is in test mode. Code: <strong>@testCode</strong></div>
                     }
                     <EditForm Model="Otp" method="post" OnValidSubmit="VerifyLoginOtp" FormName="login-otp" autocomplete="off">
                         <DataAnnotationsValidator />
                         <input type="hidden" name="Otp.Token" value="@otpToken" />
                         <div class="lgx-field pt-auth-field">
-                            <label for="Otp.Code">WhatsApp verification code</label>
+                            <label for="Otp.Code">SMS verification code</label>
                             <InputText @bind-Value="Otp.Code" id="Otp.Code" class="lgx-input" type="text"
                                        inputmode="numeric" autocomplete="one-time-code" maxlength="6"
                                        pattern="[0-9]{6}" aria-required="true" placeholder="••••••" autofocus />
@@ -245,15 +245,15 @@
             var phone = ClinicService.CanonicalPhone(user!.PhoneNumber);
             if (phone == null)
             {
-                errorMessage = "This account has no valid WhatsApp number. Contact the clinic administrator.";
+                errorMessage = "This account has no valid mobile number. Contact the clinic administrator.";
                 Input.Password = "";
                 _submitting = false;
                 return;
             }
 
-            if (!Environment.IsDevelopment() && ClinicService.GetWhatsAppMode() != "Twilio")
+            if (!Environment.IsDevelopment() && !ClinicService.IsOtpDeliveryLive())
             {
-                errorMessage = "WhatsApp verification is not configured. Contact the clinic administrator.";
+                errorMessage = "SMS verification is not configured. Contact the clinic administrator.";
                 Input.Password = "";
                 _submitting = false;
                 return;
@@ -327,7 +327,7 @@
         }
 
         await SignInManager.SignInAsync(user, pending.RememberMe);
-        Logger.LogInformation("User completed password and WhatsApp OTP sign-in.");
+        Logger.LogInformation("User completed password and SMS OTP sign-in.");
         var isAdmin = await UserManager.IsInRoleAsync(user, "Admin");
         var returnUrl = pending.ReturnUrl;
         var useReturnUrl = !string.IsNullOrEmpty(returnUrl)
@@ -352,9 +352,9 @@
 
         step = "otp";
         maskedPhone = ClinicService.MaskPhone(pending.Phone);
-        if (!Environment.IsDevelopment() && ClinicService.GetWhatsAppMode() != "Twilio")
+        if (!Environment.IsDevelopment() && !ClinicService.IsOtpDeliveryLive())
         {
-            otpMessage = "WhatsApp verification is not configured. Contact the clinic administrator.";
+            otpMessage = "SMS verification is not configured. Contact the clinic administrator.";
             return;
         }
 
