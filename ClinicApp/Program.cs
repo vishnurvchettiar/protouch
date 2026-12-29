@@ -407,6 +407,20 @@ app.MapGet("/admin-notifications", async (HttpContext context, ClinicApp.Service
     }
 }).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles = "Admin" });
 
+// MSG91 posts WhatsApp delivery reports here. MSG91 pauses the webhook for good after a 4xx answer, so with the
+// right secret every body gets a 200, even one we do not use. Errors on our side become 5xx, which MSG91 retries.
+app.MapPost("/webhooks/msg91/{secret}", async (string secret, HttpContext http, ClinicApp.Services.ClinicService clinic) =>
+{
+    if (!await clinic.IsWebhookSecretAsync(secret)) return Results.NotFound();
+    const int maxChars = 256 * 1024;
+    using var reader = new StreamReader(http.Request.Body);
+    var buffer = new char[maxChars];
+    var length = await reader.ReadBlockAsync(buffer, http.RequestAborted);
+    var reports = ClinicApp.Services.WhatsAppDeliveryReports.Parse(new string(buffer, 0, length));
+    if (reports.Count > 0) await clinic.SaveDeliveryReportsAsync(reports);
+    return Results.Ok();
+}).DisableAntiforgery();
+
 // Health endpoint — lets Render know the app is alive (avoids cold-start sleep)
 app.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow }));
 

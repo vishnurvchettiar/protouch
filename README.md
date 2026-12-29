@@ -66,6 +66,10 @@ Sign-in needs only an email and password, so it does not depend on MSG91 or any 
 
 To add a client, create an invitation in the Admin dashboard. The admin sees a 6-digit activation code next to the invitation and passes it to the client. The client opens the invitation link, enters the code and chooses a password. The link and code expire after one hour, and five wrong codes lock the invitation for 15 minutes.
 
+### WhatsApp delivery status
+
+To see Sent, Delivered, Read or Failed for each person, copy the webhook address from **Settings → Delivery status**. In MSG91, open **WhatsApp → Webhook (New) → Create Webhook**, choose **On Outbound Report Received**, paste the address and keep `crqid`, `eventName` and `reason` in the parameters. The address contains a secret, so keep it private. MSG91 pauses the webhook if it gets a 4xx answer; if statuses stop updating, check there first.
+
 ### Meta Cloud API for bulk WhatsApp campaigns
 
 Bulk campaigns can use Meta Cloud API separately from MSG91. In the admin **Settings** page, choose **Meta Cloud API** under **Bulk provider**. Configure these secrets in the Render service environment (do not save the access token in MongoDB or source control):
