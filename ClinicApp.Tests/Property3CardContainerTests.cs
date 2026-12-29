@@ -38,7 +38,6 @@ public class Property3CardContainerTests
         yield return new object[] { "AccessDenied.razor" };
         yield return new object[] { "LoginWith2fa.razor" };
         yield return new object[] { "LoginWithRecoveryCode.razor" };
-        yield return new object[] { "VerifyPhone.razor" };
         yield return new object[] { "ResendEmailConfirmation.razor" };
         yield return new object[] { "ExternalLogin.razor" };
     }

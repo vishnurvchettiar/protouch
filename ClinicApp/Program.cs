@@ -3,10 +3,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Driver;
-using System.Threading.RateLimiting;
 using System.Security.Claims;
 using ClinicApp.Components;
 using ClinicApp.Components.Account;
@@ -150,19 +148,8 @@ builder.Services.AddScoped<ClinicApp.Services.DietPlanDocumentService>();
 builder.Services.AddSingleton<ClinicApp.Services.AdminNotificationService>();
 builder.Services.AddHostedService<ClinicApp.Services.AppointmentReminderService>();
 
-// Task 14.3: Rate limiter for /book - 5 requests per IP per 60-minute window
-builder.Services.AddRateLimiter(options =>
-{
-    options.AddSlidingWindowLimiter("BookingLimit", limiterOptions =>
-    {
-        limiterOptions.PermitLimit = 5;
-        limiterOptions.Window = TimeSpan.FromMinutes(60);
-        limiterOptions.SegmentsPerWindow = 6;
-        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        limiterOptions.QueueLimit = 0;
-    });
-    options.RejectionStatusCode = 429;
-});
+// The public forms submit over the Blazor connection, which request rate limiting cannot see, so they count uses here.
+builder.Services.AddSingleton<ClinicApp.Services.PublicFormLimiter>();
 
 builder.Services.AddIdentityCore<ApplicationUser>(options => 
     {
@@ -182,8 +169,12 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     })
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
-    .AddSignInManager()
+    .AddSignInManager<ClinicSignInManager>()
     .AddDefaultTokenProviders();
+
+// A changed password or a deactivated client ends that account's other sessions within 5 minutes (default: 30).
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+    options.ValidationInterval = TimeSpan.FromMinutes(5));
 
 builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
     options.TokenLifespan = TimeSpan.FromHours(1));
@@ -229,13 +220,17 @@ app.Use(async (context, next) =>
     resp["Referrer-Policy"] = "strict-origin-when-cross-origin";
     // Remove server fingerprint
     resp["X-Powered-By"] = "";
+    // Only this site and Google Fonts may supply content. Inline scripts stay allowed because App.razor uses them.
+    if (!app.Environment.IsDevelopment())
+        resp["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
+            + "img-src 'self' data: blob:; connect-src 'self' wss:; object-src 'none'; base-uri 'self'; "
+            + "form-action 'self'; frame-ancestors 'none'";
     resp.Remove("Server");
     await next();
 });
 
 app.UseResponseCompression(); // must be placed after security headers
-
-app.UseRateLimiter();
 
 app.UseWebSockets(new WebSocketOptions
 {

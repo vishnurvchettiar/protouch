@@ -5,7 +5,7 @@ namespace ClinicApp.Tests;
 
 /// <summary>
 /// Regression tests for the 2FA, recovery-code, phone-OTP, and external-login
-/// pages (LoginWith2fa.razor, LoginWithRecoveryCode.razor, VerifyPhone.razor,
+/// pages (LoginWith2fa.razor, LoginWithRecoveryCode.razor,
 /// ExternalLogin.razor) migrated onto AuthLayout and the pt-auth-* canonical
 /// CSS class family. Ensures the layout migration preserves existing Identity
 /// behavior and the Requirement 4.1/4.2 heading-level fixes remain in place.
@@ -25,8 +25,6 @@ public class TwoFactorRecoveryOtpExternalLoginIdentityRegressionTests
     private static readonly string LoginWithRecoveryCodePath =
         Path.Combine(AccountPagesDir, "LoginWithRecoveryCode.razor");
 
-    private static readonly string VerifyPhonePath =
-        Path.Combine(AccountPagesDir, "VerifyPhone.razor");
 
     private static readonly string ExternalLoginPath =
         Path.Combine(AccountPagesDir, "ExternalLogin.razor");
@@ -53,22 +51,6 @@ public class TwoFactorRecoveryOtpExternalLoginIdentityRegressionTests
         Assert.Contains("@layout AuthLayout", content);
         Assert.Contains("FormName=\"login-with-recovery-code\"", content);
         Assert.Contains("TwoFactorRecoveryCodeSignInAsync", content);
-    }
-
-    // Requirements 1.1, 4.2, 5.5 — VerifyPhone.razor declares @layout AuthLayout,
-    // still calls VerifyPhoneOtpAsync/GeneratePhoneOtpAsync, and the Requirement 4.2
-    // heading-level fix (<h3> -> <h1>) has not regressed.
-    [Fact]
-    public void VerifyPhone_PreservesIdentityBehavior()
-    {
-        var content = File.ReadAllText(VerifyPhonePath);
-
-        Assert.Contains("@layout AuthLayout", content);
-        Assert.Contains("VerifyPhoneOtpAsync", content);
-        Assert.Contains("GeneratePhoneOtpAsync", content);
-
-        Assert.Equal(1, CountOccurrences(content, "<h1"));
-        Assert.Equal(0, CountOccurrences(content, "<h3"));
     }
 
     // Requirements 1.1, 4.1, 5.6 — ExternalLogin.razor declares @layout AuthLayout,

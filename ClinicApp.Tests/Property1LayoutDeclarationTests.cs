@@ -41,7 +41,6 @@ public class Property1LayoutDeclarationTests
         "AccessDenied.razor",
         "LoginWith2fa.razor",
         "LoginWithRecoveryCode.razor",
-        "VerifyPhone.razor",
         "ResendEmailConfirmation.razor",
         "ExternalLogin.razor",
     };

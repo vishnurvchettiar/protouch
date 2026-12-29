@@ -75,8 +75,11 @@ public class ClinicService
         catch { return TimeZoneInfo.FindSystemTimeZoneById("India Standard Time"); }
     }
 
-    public ClinicService(ApplicationDbContext db, IConfiguration config, ILogger<ClinicService> logger, IFileStorage? fileStorage = null, AdminNotificationService? adminNotifications = null)
+    private readonly PublicFormLimiter? _formLimiter;
+
+    public ClinicService(ApplicationDbContext db, IConfiguration config, ILogger<ClinicService> logger, IFileStorage? fileStorage = null, AdminNotificationService? adminNotifications = null, PublicFormLimiter? formLimiter = null)
     {
+        _formLimiter = formLimiter;
         _db = db;
         _config = config;
         _logger = logger;
@@ -831,6 +834,15 @@ public class ClinicService
         if (request.PreferredDate < minDate || request.PreferredDate > maxDate)
             throw new ArgumentException("Preferred date must be between 1 hour and 90 days from now.", nameof(request));
 
+        // This form is public: stop bots from filling the booking list.
+        if (_formLimiter != null)
+        {
+            if (!_formLimiter.TryUse($"booking:{request.PhoneNumber}", 3))
+                throw new ArgumentException("We already have your recent booking requests and will contact you. Please call us if it is urgent.");
+            if (!_formLimiter.TryUse("booking", 60))
+                throw new ArgumentException("We are receiving too many requests right now. Please call us or try again later.");
+        }
+
         // Set defaults
         request.Status = "Pending";
         request.SubmittedAt = DateTime.UtcNow;
@@ -849,7 +861,8 @@ public class ClinicService
 
         // Notify clinic via WhatsApp with retry logic (up to 3 attempts, 20s interval)
         var clinicNumber = _config["WhatsApp:ClinicNumber"] ?? string.Empty;
-        if (!string.IsNullOrWhiteSpace(clinicNumber))
+        // Each message can cost money, so the clinic gets at most 20 an hour. Every booking is still in the dashboard.
+        if (!string.IsNullOrWhiteSpace(clinicNumber) && _formLimiter?.TryUse("booking-message", 20) != false)
         {
             var preferredIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(request.PreferredDate, DateTimeKind.Utc), IST);
             var notificationMsg = $"📅 New Booking Request!\nName: {request.FullName}\nPhone: {request.PhoneNumber}\nService: {request.ServiceType}\nPreferred Date: {preferredIst:dd MMM yyyy, hh:mm tt} IST\nNotes: {request.Notes}";
@@ -1303,21 +1316,6 @@ public class ClinicService
     }
 
     // ==========================================
-    // Phone OTP flows
-    // ==========================================
-    public async Task<string> GeneratePhoneOtpAsync(string phone)
-    {
-        var result = await SendOtpAsync(phone);
-        if (!result.Sent) throw new InvalidOperationException(result.Error ?? "Could not send the verification code.");
-        return result.TestCode ?? string.Empty;
-    }
-
-    public async Task<bool> VerifyPhoneOtpAsync(string phone, string code)
-    {
-        return (await VerifyOtpAsync(phone, code)).Ok;
-    }
-
-    // ==========================================
     // One-time codes for sign up and password reset
     // ==========================================
     private const int OtpDigits = 6;
@@ -1722,6 +1720,9 @@ public class ClinicService
         var trimmed = comment?.Trim();
         if (trimmed?.Length > 500)
             throw new ArgumentException("Comment must not exceed 500 characters.", nameof(comment));
+
+        if (_formLimiter?.TryUse("feedback", 30) == false)
+            throw new InvalidOperationException("Too much feedback was sent in the last hour.");
 
         var entity = new SiteFeedback
         {
