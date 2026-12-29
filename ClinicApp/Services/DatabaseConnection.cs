@@ -30,7 +30,6 @@ public static class DatabaseConnection
             Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : string.Empty,
             // Render's internal address needs no certificate check; external connections use TLS.
             SslMode = SslMode.Prefer,
-            TrustServerCertificate = true,
             Pooling = true,
             MaxPoolSize = 20,
             KeepAlive = 30
