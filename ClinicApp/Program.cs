@@ -151,6 +151,7 @@ builder.Services.AddHostedService<ClinicApp.Services.AppointmentReminderService>
 
 // The public forms submit over the Blazor connection, which request rate limiting cannot see, so they count uses here.
 builder.Services.AddSingleton<ClinicApp.Services.PublicFormLimiter>();
+builder.Services.AddSingleton<ClinicApp.Services.BookingChanges>();
 
 builder.Services.AddIdentityCore<ApplicationUser>(options => 
     {

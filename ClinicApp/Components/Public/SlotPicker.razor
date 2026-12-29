@@ -1,0 +1,113 @@
+@using ClinicApp.Services
+@implements IDisposable
+@inject IServiceScopeFactory Scopes
+@inject BookingChanges Changes
+@inject ILogger<SlotPicker> Logger
+@* Pick a day, then a free time. Taken times are shown but cannot be chosen, and the list refreshes when anyone books. *@
+
+<div class="slotp" role="group" aria-label="Choose a day and time">
+    <div class="slotp-days">
+        @for (var i = 0; i < DaysShown; i++)
+        {
+            var date = ClinicTime.Today.AddDays(i);
+            <button type="button" class="slotp-day @(date == day ? "on" : "")" aria-pressed="@(date == day ? "true" : "false")" @key="date" @onclick="() => ShowDayAsync(date)">
+                <small>@(i == 0 ? "Today" : date.ToString("ddd"))</small><b>@date.Day</b><small>@date.ToString("MMM")</small>
+            </button>
+        }
+    </div>
+
+    @if (failed) { <p class="slotp-note" role="alert">We could not load the times. <button type="button" class="slotp-link" @onclick="LoadAsync">Try again</button></p> }
+    else if (slots == null) { <p class="slotp-note" role="status">Loading times…</p> }
+    else if (!slots.Any(slot => slot.Available)) { <p class="slotp-note" role="status">No free times on @day.ToString("dddd d MMMM"). Please choose another day.</p> }
+
+    @if (slots?.Count > 0)
+    {
+        <div class="slotp-times">
+            @foreach (var slot in slots)
+            {
+                <button type="button" class="slotp-time @(slot.StartUtc == Value ? "on" : "")" disabled="@(!slot.Available)" aria-pressed="@(slot.StartUtc == Value ? "true" : "false")" @key="slot.StartUtc" @onclick="() => ChooseAsync(slot)">
+                    @slot.Label@if (!slot.Available) { <small>Not available</small> }
+                </button>
+            }
+        </div>
+    }
+    <p class="slotp-note" role="status">@(lost ? "That time was just taken. Please choose another." : Value is { } chosen ? $"Selected: {ClinicTime.FromUtc(chosen):dddd d MMMM, h:mm tt}" : "India time (IST)")</p>
+</div>
+
+@code {
+    private const int DaysShown = 30;
+
+    /// <summary>The chosen start time in UTC, or null.</summary>
+    [Parameter] public DateTime? Value { get; set; }
+    [Parameter] public EventCallback<DateTime?> ValueChanged { get; set; }
+
+    private DateTime day = ClinicTime.Today;
+    private List<BookingSlot>? slots;
+    private bool failed, lost, disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Changes.Changed += OnChanged;
+        // Open on the first day that still has a free time.
+        for (var i = 0; i < 7; i++)
+        {
+            day = ClinicTime.Today.AddDays(i);
+            await LoadAsync();
+            if (failed || slots!.Any(slot => slot.Available)) return;
+        }
+        day = ClinicTime.Today;
+        await LoadAsync();
+    }
+
+    private async Task ShowDayAsync(DateTime date)
+    {
+        day = date;
+        slots = null;
+        lost = false;
+        await LoadAsync();
+    }
+
+    private async Task ChooseAsync(BookingSlot slot)
+    {
+        lost = false;
+        await ValueChanged.InvokeAsync(slot.StartUtc);
+    }
+
+    private async Task LoadAsync()
+    {
+        var wanted = day;
+        try
+        {
+            // Its own scope, because the form may be using the page's database context at the same moment.
+            await using var scope = Scopes.CreateAsyncScope();
+            var loaded = await scope.ServiceProvider.GetRequiredService<ClinicService>().GetBookingSlotsAsync(wanted);
+            if (wanted != day) return;
+            slots = loaded;
+            failed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load booking times.");
+            failed = true;
+        }
+    }
+
+    private void OnChanged() => _ = InvokeAsync(async () =>
+    {
+        if (disposed) return;
+        await LoadAsync();
+        if (disposed) return;
+        if (Value != null && slots?.FirstOrDefault(slot => slot.StartUtc == Value) is { Available: false })
+        {
+            lost = true;
+            await ValueChanged.InvokeAsync(null);
+        }
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        disposed = true;
+        Changes.Changed -= OnChanged;
+    }
+}

@@ -418,7 +418,7 @@
                             <div class="pt-row-main">
                                 <strong>@visit.User?.FullName</strong>
                                 <small>@visit.TreatmentReceived · @visit.Therapist</small>
-                                <small>@visit.CheckInTime.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") · Next: @(visit.NextAppointmentDate?.ToLocalTime().ToString("dd MMM yyyy") ?? "not set")</small>
+                                <small>@ClinicTime.FromUtc(visit.CheckInTime).ToString("dd MMM yyyy, hh:mm tt") · Next: @((visit.NextAppointmentDate is { } next ? ClinicTime.FromUtc(next).ToString("dd MMM yyyy") : "not set"))</small>
                                 @if (!string.IsNullOrWhiteSpace(visit.Notes)) { <small>@visit.Notes</small> }
                             </div>
                             <div class="pt-row-actions">
@@ -435,7 +435,7 @@
                 @if (deleteVisitConfirm != null)
                 {
                     <div class="clinic-alert clinic-alert-danger" role="alert">
-                        Delete visit by <strong>@deleteVisitConfirm.User?.FullName</strong> on <strong>@deleteVisitConfirm.CheckInTime.ToLocalTime().ToString("dd MMM yyyy")</strong>?
+                        Delete visit by <strong>@deleteVisitConfirm.User?.FullName</strong> on <strong>@ClinicTime.FromUtc(deleteVisitConfirm.CheckInTime).ToString("dd MMM yyyy")</strong>?
                         <div class="pt-form-actions">
                             <button type="button" class="pt-btn pt-btn--dng" @onclick="ExecuteDeleteVisit">Yes, delete</button>
                             <button type="button" class="pt-btn" @onclick="() => deleteVisitConfirm = null">Cancel</button>
@@ -475,7 +475,7 @@
                             @foreach (var appt in shownAppts)
                             {
                                 <tr>
-                                    <td class="pt-nowrap"><strong>@appt.AppointmentDate.ToLocalTime().ToString("hh:mm tt")</strong><small>@appt.AppointmentDate.ToLocalTime().ToString("dd MMM yyyy")</small></td>
+                                    <td class="pt-nowrap"><strong>@ClinicTime.FromUtc(appt.AppointmentDate).ToString("hh:mm tt")</strong><small>@ClinicTime.FromUtc(appt.AppointmentDate).ToString("dd MMM yyyy")</small></td>
                                     <td><div class="pt-cell-user"><span class="pt-avatar" style="--c:@AvatarColour(appt.User?.FullName)">@Initials(appt.User?.FullName)</span>@appt.User?.FullName</div></td>
                                     <td>@appt.TreatmentType</td>
                                     <td>
@@ -845,6 +845,29 @@
                 </div>
             </div>
             <div class="pt-card pt-form">
+                <div class="pt-card-head"><h3>Booking times</h3></div>
+                <div class="pt-grid2">
+                    <div class="pt-field"><label for="b-open">Opens</label><input id="b-open" class="pt-input" type="time" @bind="scheduleOpens" /></div>
+                    <div class="pt-field"><label for="b-close">Closes</label><input id="b-close" class="pt-input" type="time" @bind="scheduleCloses" /></div>
+                    <div class="pt-field"><label for="b-break1">Break starts</label><input id="b-break1" class="pt-input" type="time" @bind="scheduleBreakStarts" /></div>
+                    <div class="pt-field"><label for="b-break2">Break ends</label><input id="b-break2" class="pt-input" type="time" @bind="scheduleBreakEnds" /><small class="pt-muted">Use the same time twice for no break.</small></div>
+                    <div class="pt-field"><label for="b-length">Slot length (minutes)</label><input id="b-length" class="pt-input" type="number" min="10" max="240" step="5" @bind="scheduleMinutes" /></div>
+                    <div class="pt-field"><label for="b-people">People per slot</label><input id="b-people" class="pt-input" type="number" min="1" max="50" @bind="schedulePeople" /><small class="pt-muted">How many clients you can see at the same time.</small></div>
+                </div>
+                <div class="pt-field">
+                    <span class="pt-label">Closed on</span>
+                    <div class="pt-seg" role="group" aria-label="Closed days">
+                        @foreach (var weekday in new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday })
+                        {
+                            <button type="button" class="@(scheduleClosed.Contains(weekday) ? "on" : "")" aria-pressed="@(scheduleClosed.Contains(weekday) ? "true" : "false")" @onclick="() => { if (!scheduleClosed.Remove(weekday)) scheduleClosed.Add(weekday); }">@weekday.ToString()[..3]</button>
+                        }
+                    </div>
+                </div>
+                <div class="pt-form-actions"><button type="button" class="pt-btn pt-btn--pri" @onclick="SaveScheduleAsync">Save booking times</button></div>
+                @if (scheduleError != null) { <div class="clinic-alert clinic-alert-danger" role="alert">@scheduleError</div> }
+                <small class="pt-muted">Existing bookings are kept when you change these.</small>
+            </div>
+            <div class="pt-card pt-form">
                 <div class="pt-card-head"><h3>Delivery status</h3></div>
                 <div class="pt-field"><label for="s-webhook">Webhook address</label><input id="s-webhook" class="pt-input" readonly value="@webhookUrl" onclick="this.select()" /><small class="pt-muted">Keep this address private. Anyone who has it can send false delivery reports.</small></div>
                 <ol class="pt-muted">
@@ -1006,7 +1029,7 @@
                             @foreach (var visit in selectedClientVisits.Take(8))
                             {
                                 <li class="pt-row">
-                                    <div class="pt-row-main"><strong>@visit.TreatmentReceived</strong><small>@visit.Therapist · @visit.CheckInTime.ToLocalTime().ToString("dd MMM yyyy")</small>@if (!string.IsNullOrWhiteSpace(visit.Notes)) { <small>@visit.Notes</small> }</div>
+                                    <div class="pt-row-main"><strong>@visit.TreatmentReceived</strong><small>@visit.Therapist · @ClinicTime.FromUtc(visit.CheckInTime).ToString("dd MMM yyyy")</small>@if (!string.IsNullOrWhiteSpace(visit.Notes)) { <small>@visit.Notes</small> }</div>
                                     <span class="pt-ov-status pt-ov-status--@(visit.Status == "Completed" ? "ok" : visit.Status == "Absent" ? "bad" : "info")">@visit.Status</span>
                                 </li>
                             }
@@ -1160,7 +1183,7 @@
 
     // Visit management
     private string visitUserId = "", visitTreatment = "Physiotherapy", visitPractitioner = "", visitNotes = "", visitSaveMsg = "";
-    private DateTime visitDate = DateTime.Now, nextAppointmentDate = DateTime.Now.AddDays(7);
+    private DateTime visitDate = ClinicTime.Now, nextAppointmentDate = ClinicTime.Now.AddDays(7);
     private int? editingVisitId = null;
     private AttendanceRecord editVisit = new();
     private DateTime? editVisitCheckout, editVisitNextAppt;
@@ -1733,8 +1756,8 @@
     {
         editingVisitId = visit.Id;
         editVisit = new AttendanceRecord { Id = visit.Id, TreatmentReceived = visit.TreatmentReceived, Therapist = visit.Therapist, Notes = visit.Notes, Status = visit.Status, CheckInTime = visit.CheckInTime, NextAppointmentDate = visit.NextAppointmentDate, CheckOutTime = visit.CheckOutTime, UserId = visit.UserId };
-        editVisitCheckout = visit.CheckOutTime?.ToLocalTime();
-        editVisitNextAppt = visit.NextAppointmentDate?.ToLocalTime();
+        editVisitCheckout = visit.CheckOutTime is { } checkedOut ? ClinicTime.FromUtc(checkedOut) : null;
+        editVisitNextAppt = visit.NextAppointmentDate is { } next ? ClinicTime.FromUtc(next) : null;
         visitEditError = "";
     }
 
@@ -1742,8 +1765,8 @@
 
     private async Task SaveEditVisit()
     {
-        if (editVisitCheckout.HasValue) editVisit.CheckOutTime = editVisitCheckout.Value.ToUniversalTime();
-        if (editVisitNextAppt.HasValue) editVisit.NextAppointmentDate = editVisitNextAppt.Value.ToUniversalTime();
+        if (editVisitCheckout.HasValue) editVisit.CheckOutTime = ClinicTime.ToUtc(editVisitCheckout.Value);
+        if (editVisitNextAppt.HasValue) editVisit.NextAppointmentDate = ClinicTime.ToUtc(editVisitNextAppt.Value);
         try {
             await ClinicService.UpdateAttendanceRecordAsync(editVisit);
             editingVisitId = null; visitEditError = "";
@@ -1772,8 +1795,8 @@
     private async Task SaveVisit()
     {
         if (string.IsNullOrWhiteSpace(visitUserId)) return;
-        await ClinicService.LogCheckInAsync(visitUserId, visitTreatment, visitPractitioner, visitNotes, nextAppointmentDate, visitDate);
-        visitUserId = ""; visitNotes = ""; visitPractitioner = ""; visitDate = DateTime.Now; nextAppointmentDate = DateTime.Now.AddDays(7);
+        await ClinicService.LogCheckInAsync(visitUserId, visitTreatment, visitPractitioner, visitNotes, ClinicTime.ToUtc(nextAppointmentDate), ClinicTime.ToUtc(visitDate));
+        visitUserId = ""; visitNotes = ""; visitPractitioner = ""; visitDate = ClinicTime.Now; nextAppointmentDate = ClinicTime.Now.AddDays(7);
         visitSaveMsg = "✓ Visit saved.";
         await LoadAdminDataAsync();
         await Task.Delay(2000);
@@ -1822,7 +1845,30 @@
         settingsClinicNum = await ClinicService.GetSettingAsync("WhatsApp:ClinicNumber") ?? "";
         settingsBulkDelay = int.TryParse(await ClinicService.GetSettingAsync("WhatsApp:BulkDelayMs"), out var delay) ? delay : 1000;
         settingsOptOut = await ClinicService.GetSettingAsync("WhatsApp:OptOutFooter") ?? "";
+        var schedule = await ClinicService.GetBookingScheduleAsync();
+        (scheduleOpens, scheduleCloses, scheduleBreakStarts, scheduleBreakEnds) = (schedule.Opens, schedule.Closes, schedule.BreakStarts, schedule.BreakEnds);
+        (scheduleMinutes, schedulePeople, scheduleClosed) = (schedule.SlotMinutes, schedule.PeoplePerSlot, schedule.ClosedDays.ToHashSet());
         webhookUrl = NavManager.ToAbsoluteUri($"/webhooks/msg91/{await ClinicService.GetOrCreateWebhookSecretAsync()}").ToString();
+    }
+
+    private TimeOnly scheduleOpens, scheduleCloses, scheduleBreakStarts, scheduleBreakEnds;
+    private int scheduleMinutes, schedulePeople;
+    private HashSet<DayOfWeek> scheduleClosed = new();
+    private string? scheduleError;
+
+    private async Task SaveScheduleAsync()
+    {
+        scheduleError = null;
+        try
+        {
+            await ClinicService.SaveBookingScheduleAsync(new BookingSchedule
+            {
+                Opens = scheduleOpens, Closes = scheduleCloses, BreakStarts = scheduleBreakStarts, BreakEnds = scheduleBreakEnds,
+                SlotMinutes = scheduleMinutes, PeoplePerSlot = schedulePeople, ClosedDays = scheduleClosed.ToArray()
+            });
+            Notify("Booking times saved.");
+        }
+        catch (ArgumentException ex) { scheduleError = ex.Message; }
     }
 
     // Task 5.5: Save settings to DB

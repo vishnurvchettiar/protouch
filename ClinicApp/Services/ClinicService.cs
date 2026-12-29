@@ -101,9 +101,11 @@ public class ClinicService
     }
 
     private readonly PublicFormLimiter? _formLimiter;
+    private readonly BookingChanges? _bookingChanges;
 
-    public ClinicService(ApplicationDbContext db, IConfiguration config, ILogger<ClinicService> logger, IFileStorage? fileStorage = null, AdminNotificationService? adminNotifications = null, PublicFormLimiter? formLimiter = null)
+    public ClinicService(ApplicationDbContext db, IConfiguration config, ILogger<ClinicService> logger, IFileStorage? fileStorage = null, AdminNotificationService? adminNotifications = null, PublicFormLimiter? formLimiter = null, BookingChanges? bookingChanges = null)
     {
+        _bookingChanges = bookingChanges;
         _formLimiter = formLimiter;
         _db = db;
         _config = config;
@@ -457,7 +459,7 @@ public class ClinicService
             throw new ArgumentException("Weight must be greater than zero.", nameof(log));
 
         // Validate LogDate is not in the future (beyond today)
-        if (log.LogDate.Date > DateTime.Today)
+        if (log.LogDate.Date > ClinicTime.Today)
             throw new ArgumentException("LogDate cannot be in the future.", nameof(log));
 
         // Validate individual macro values are non-negative and ≤ 100
@@ -727,10 +729,68 @@ public class ClinicService
         return appointments;
     }
 
+    private const string ScheduleKey = "Booking:Schedule";
+
+    // Checking a time and saving the booking must happen together, or two people could take the same slot.
+    private static readonly SemaphoreSlim BookingLock = new(1, 1);
+
+    public async Task<BookingSchedule> GetBookingScheduleAsync() =>
+        BookingSchedule.FromJson(await GetSettingAsync(ScheduleKey));
+
+    public async Task SaveBookingScheduleAsync(BookingSchedule schedule)
+    {
+        if (schedule.Problem() is { } problem) throw new ArgumentException(problem);
+        await SetSettingAsync(ScheduleKey, schedule.ToJson());
+        _bookingChanges?.Raise();
+    }
+
+    /// <summary>The times on a clinic date. A time is unavailable when it is full or starts in less than an hour.</summary>
+    public async Task<List<BookingSlot>> GetBookingSlotsAsync(DateTime clinicDate)
+    {
+        var schedule = await GetBookingScheduleAsync();
+        var starts = schedule.StartsOn(clinicDate).Select(ClinicTime.ToUtc).ToList();
+        if (starts.Count == 0) return new();
+        var taken = await GetTakenTimesAsync(starts[0].AddMinutes(-schedule.SlotMinutes), starts[^1].AddMinutes(schedule.SlotMinutes));
+        var earliest = DateTime.UtcNow.AddHours(1);
+        return starts.Select(start => new BookingSlot(start, ClinicTime.FromUtc(start).ToString("h:mm tt"),
+            start >= earliest && !IsFull(schedule, taken, start))).ToList();
+    }
+
+    private async Task<List<DateTime>> GetTakenTimesAsync(DateTime afterUtc, DateTime beforeUtc)
+    {
+        var requests = await _db.BookingRequests
+            .Where(b => b.PreferredDate > afterUtc && b.PreferredDate < beforeUtc && b.Status != "Cancelled")
+            .Select(b => b.PreferredDate).ToListAsync();
+        var appointments = await _db.Appointments
+            .Where(a => a.AppointmentDate > afterUtc && a.AppointmentDate < beforeUtc && a.Status != "Cancelled")
+            .Select(a => a.AppointmentDate).ToListAsync();
+        return requests.Concat(appointments).ToList();
+    }
+
+    // Counts anything that overlaps the slot, so older bookings at odd times such as 10:30 are respected too.
+    private static bool IsFull(BookingSchedule schedule, List<DateTime> taken, DateTime startUtc) =>
+        taken.Count(time => Math.Abs((time - startUtc).TotalMinutes) < schedule.SlotMinutes) >= schedule.PeoplePerSlot;
+
+    /// <summary>Saves a booking only if its time is still free.</summary>
+    private async Task SaveIfTimeIsFreeAsync(DateTime startUtc, Action add)
+    {
+        await BookingLock.WaitAsync();
+        try
+        {
+            var schedule = await GetBookingScheduleAsync();
+            var taken = await GetTakenTimesAsync(startUtc.AddMinutes(-schedule.SlotMinutes), startUtc.AddMinutes(schedule.SlotMinutes));
+            if (IsFull(schedule, taken, startUtc))
+                throw new ArgumentException("Sorry, that time has just been booked. Please choose another time.");
+            add();
+            await _db.SaveChangesAsync();
+        }
+        finally { BookingLock.Release(); }
+        _bookingChanges?.Raise();
+    }
+
     public async Task BookAppointmentAsync(Appointment appointment)
     {
-        _db.Appointments.Add(appointment);
-        await _db.SaveChangesAsync();
+        await SaveIfTimeIsFreeAsync(appointment.AppointmentDate, () => _db.Appointments.Add(appointment));
         if (_adminNotifications != null)
         {
             var client = await _db.Users.FindAsync(appointment.UserId);
@@ -750,6 +810,7 @@ public class ClinicService
         {
             appt.Status = status;
             await _db.SaveChangesAsync();
+            _bookingChanges?.Raise();
         }
     }
 
@@ -876,8 +937,13 @@ public class ClinicService
         request.Status = "Pending";
         request.SubmittedAt = DateTime.UtcNow;
 
-        _db.BookingRequests.Add(request);
-        await _db.SaveChangesAsync();
+        // One person may not hold many future times, or a single visitor could fill the whole calendar.
+        var alreadyHeld = await _db.BookingRequests.CountAsync(b =>
+            b.PhoneNumber == request.PhoneNumber && b.PreferredDate > now && b.Status != "Cancelled");
+        if (alreadyHeld >= 3)
+            throw new ArgumentException("This number already has 3 upcoming bookings. Please call us to change one.");
+
+        await SaveIfTimeIsFreeAsync(request.PreferredDate, () => _db.BookingRequests.Add(request));
 
         if (_adminNotifications != null)
         {
@@ -946,6 +1012,7 @@ public class ClinicService
 
         booking.Status = newStatus;
         await _db.SaveChangesAsync();
+        _bookingChanges?.Raise();
     }
 
     // ==========================================

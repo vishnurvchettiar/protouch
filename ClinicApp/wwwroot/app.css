@@ -8128,3 +8128,20 @@ textarea.pt-input { resize: vertical; line-height: 1.45; }
 @keyframes pt-skel-move { to { background-position: -200% 0; } }
 @media (max-width: 900px) { .pt-toasts { bottom: 84px; } }
 @media (prefers-reduced-motion: reduce) { .pt-toast, .pt-skel i { animation: none; } }
+
+/* Day and time picker, used on the public site and in the client portal */
+.slotp { display: grid; gap: 12px; min-width: 0; }
+.slotp-label { display: block; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; color: var(--goldd, #14281d); margin-bottom: 8px; }
+.slotp-days { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: thin; }
+.slotp button { cursor: pointer; }
+.slotp-day { flex: 0 0 62px; display: grid; justify-items: center; gap: 1px; padding: 9px 4px; border: 1.5px solid #c9d8d0; border-radius: 14px; background: #fff; color: #14281d; }
+.slotp-day b { font-size: 19px; line-height: 1.2; }
+.slotp-day small { font-size: 12px; }
+.slotp-times { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.slotp-time { min-height: 50px; padding: 6px 8px; border: 1.5px solid #c9d8d0; border-radius: 12px; background: #fff; color: #14281d; font-size: 15px; font-weight: 600; }
+.slotp-time small { display: block; font-size: 11px; font-weight: 500; }
+.slotp-day:hover, .slotp-time:not(:disabled):hover { border-color: #0f4c45; }
+.slotp-day.on, .slotp-time.on { background: #0f4c45; border-color: #0f4c45; color: #fff; }
+.slotp-time:disabled { background: #eceff0; border-style: dashed; color: #5a6663; cursor: not-allowed; }
+.slotp-note { margin: 0; font-size: 14px; color: #40564c; }
+.slotp-link { border: 0; background: none; padding: 0; color: #0f4c45; font-weight: 700; text-decoration: underline; }

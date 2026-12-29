@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using ClinicApp.Data;
 using ClinicApp.Services;
 using FsCheck;
+using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -338,7 +339,7 @@ public class PhoneNormalisationIdempotencyTests
     public Property NormalisePhone_Idempotent_OnArbitraryInput()
     {
         return Prop.ForAll(
-            Arb.Default.String().Filter(s => s != null),
+            ArbMap.Default.ArbFor<string>().Filter(s => s != null),
             (phone) =>
             {
                 var first = ClinicService.NormalisePhone(phone);
