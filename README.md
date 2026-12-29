@@ -8,6 +8,7 @@ ASP.NET Core 9 / Blazor Server clinic management portal.
 - Real profile-photo upload and meal-photo upload to `wwwroot/uploads`.
 - Daily check-in focused on weight, meal photo and diet/activity notes. Calorie/macro UI has been removed.
 - Admin client directory, client inspector, visit check-in/out and billing.
+- Limits on public forms, and suspended clients cannot sign in.
 - Invite-only client onboarding. Clients open a one-hour invitation link, enter the activation code shown to the admin and choose their own password.
 - WhatsApp-first communication center with audience filters and prefilled `wa.me` links for each recipient.
 - Fee reminder, diet reminder and appointment reminder templates.

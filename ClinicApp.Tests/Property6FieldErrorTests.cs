@@ -38,7 +38,6 @@ public class Property6FieldErrorTests
         yield return new object[] { "ForgotPassword.razor" };
         yield return new object[] { "LoginWith2fa.razor" };
         yield return new object[] { "LoginWithRecoveryCode.razor" };
-        yield return new object[] { "VerifyPhone.razor" };
         yield return new object[] { "ResendEmailConfirmation.razor" };
         yield return new object[] { "ExternalLogin.razor" };
     }

@@ -1406,7 +1406,16 @@
         StateHasChanged();
     }
 
-    private async Task ToggleClientStatus() { if (selectedClient == null) return; selectedClient.IsActive = !selectedClient.IsActive; await ClinicService.UpdateClientProfileAsync(selectedClient); await LoadAdminDataAsync(); }
+    private async Task ToggleClientStatus()
+    {
+        if (selectedClient == null) return;
+        selectedClient.IsActive = !selectedClient.IsActive;
+        await ClinicService.UpdateClientProfileAsync(selectedClient);
+        // End the client's open sessions; the sign-in page refuses inactive clients.
+        if (!selectedClient.IsActive && await UserManager.FindByIdAsync(selectedClient.UserId) is { } user)
+            await UserManager.UpdateSecurityStampAsync(user);
+        await LoadAdminDataAsync();
+    }
 
     private void ConfirmDeleteClient() { showDeleteConfirm = true; deleteClientError = ""; }
 

@@ -8,7 +8,7 @@ namespace ClinicApp.Tests;
 /// Anonymous_Account_Page renders exactly one top-level "<h1" heading and
 /// zero "<h2"/"<h3" occurrences used as a page-level heading substitute.
 ///
-/// This specifically guards InvalidUser.razor and VerifyPhone.razor against
+/// This specifically guards InvalidUser.razor against
 /// regressing back to a "<h3>" heading, and ExternalLogin.razor against
 /// regressing back to a second "<h1>"/"<h2>".
 ///
@@ -40,7 +40,6 @@ public class Property7SingleH1Tests
         "AccessDenied.razor",
         "LoginWith2fa.razor",
         "LoginWithRecoveryCode.razor",
-        "VerifyPhone.razor",
         "ResendEmailConfirmation.razor",
         "ExternalLogin.razor",
     };

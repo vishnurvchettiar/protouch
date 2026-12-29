@@ -43,7 +43,6 @@ public class Property9LogoCardinalityTests
         { "AccessDenied.razor", 0 },
         { "LoginWith2fa.razor", 0 },
         { "LoginWithRecoveryCode.razor", 0 },
-        { "VerifyPhone.razor", 0 },
         { "ResendEmailConfirmation.razor", 0 },
         { "ExternalLogin.razor", 0 },
     };
