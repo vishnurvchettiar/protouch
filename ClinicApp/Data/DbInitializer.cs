@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -329,7 +330,8 @@ public static class DbInitializer
             foreach (var index in entityType.GetIndexes())
             {
                 var keys = new BsonDocument();
-                foreach (var property in index.Properties)
+                // Every index here is on plain fields; the cast fails loudly if that ever changes.
+                foreach (var property in index.Properties.Cast<IProperty>())
                     keys[property.GetElementName()] = 1;
 
                 if (keys.ElementCount == 0)

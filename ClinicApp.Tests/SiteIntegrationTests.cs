@@ -97,6 +97,48 @@ public class SiteIntegrationTests(SiteFactory site) : IClassFixture<SiteFactory>
         Assert.Contains("Invalid email or password", await response.Content.ReadAsStringAsync());
     }
 
+    private static string TokenIn(string page) =>
+        Regex.Match(page, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+
+    private static Task<HttpResponseMessage> LogoutAsync(HttpClient client, string token) =>
+        client.PostAsync("/Account/Logout", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["ReturnUrl"] = "client-dashboard"
+        }));
+
+    [Fact]
+    public async Task Logout_SignsOut_AndPressingItAgainOnTheOldPageIsNotAnError()
+    {
+        var client = site.NewVisitor("10.0.0.8");
+        await SignInAsync(client, "emma@gmail.com", "ClientPass123!");
+        var token = TokenIn(await client.GetStringAsync("/client-dashboard"));
+
+        var first = await LogoutAsync(client, token);
+        Assert.Equal("/client-dashboard", first.Headers.Location!.ToString());
+        var afterwards = await client.GetAsync("/client-dashboard");
+        Assert.Contains("/Account/Login", afterwards.Headers.Location!.ToString());
+
+        var again = await LogoutAsync(client, token);
+        Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        Assert.Equal("/Account/Login", again.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task Logout_FromAPageOfAnotherAccount_KeepsTheCurrentOneSignedIn()
+    {
+        var client = site.NewVisitor("10.0.0.9");
+        await SignInAsync(client, "david@gmail.com", "ClientPass123!");
+        var oldToken = TokenIn(await client.GetStringAsync("/client-dashboard"));
+        await SignInAsync(client, "admin@clinic.com", "AdminPass123!");
+
+        var response = await LogoutAsync(client, oldToken);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/admin-dashboard", response.Headers.Location!.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/admin-dashboard")).StatusCode);
+    }
+
     [Fact]
     public async Task Webhook_NeedsTheSecret()
     {

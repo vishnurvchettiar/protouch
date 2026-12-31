@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http.Extensions;
@@ -40,13 +41,25 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
             return TypedResults.Challenge(properties, [provider]);
         });
 
+        // The security token is checked here rather than by binding [FromForm], which answers a failed check with a bare 400.
         accountGroup.MapPost("/Logout", async (
-            ClaimsPrincipal user,
-            [FromServices] SignInManager<ApplicationUser> signInManager,
-            [FromForm] string returnUrl) =>
+            HttpContext context,
+            [FromServices] IAntiforgery antiforgery,
+            [FromServices] SignInManager<ApplicationUser> signInManager) =>
         {
+            // A page left open while the visitor signed out or changed account elsewhere carries an old token.
+            // Nobody is signed out on it (another website could send the same request); they get a current page.
+            if (!context.Request.HasFormContentType || !await antiforgery.IsRequestValidAsync(context))
+            {
+                return TypedResults.LocalRedirect(
+                    context.User.Identity?.IsAuthenticated != true ? "~/Account/Login"
+                    : context.User.IsInRole("Admin") ? "~/admin-dashboard"
+                    : "~/client-dashboard");
+            }
+
+            var form = await context.Request.ReadFormAsync();
             await signInManager.SignOutAsync();
-            return TypedResults.LocalRedirect($"~/{returnUrl}");
+            return TypedResults.LocalRedirect($"~/{form["ReturnUrl"]}");
         });
 
         var manageGroup = accountGroup.MapGroup("/Manage").RequireAuthorization();

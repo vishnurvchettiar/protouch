@@ -161,7 +161,7 @@ public static class MongoDataMigrator
         return new CopyResult(added.Count, importedIds, importedGuidIds);
     }
 
-    private static string KeyOf(object entity, IReadOnlyList<IProperty> properties) =>
+    private static string KeyOf(object entity, IReadOnlyList<IPropertyBase> properties) =>
         string.Join("\u001f", properties.Select(property => Convert.ToString(property.PropertyInfo?.GetValue(entity), System.Globalization.CultureInfo.InvariantCulture) ?? "<null>"));
 
     private static void RemapForeignKeys<TEntity>(TEntity entity, IEntityType entityType,
