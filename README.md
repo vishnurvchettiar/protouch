@@ -85,7 +85,7 @@ Meta setup: create a Meta app with the WhatsApp use case, connect the clinic bus
 
 ## Run
 
-From the solution directory:
+You need the .NET 11 SDK. From the solution directory:
 
 ```cmd
 dotnet restore
